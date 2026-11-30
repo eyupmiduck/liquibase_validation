@@ -35,7 +35,7 @@
         <!-- Required to compile the shared test support (testing package):
              the PostgreSQL test base uses jOOQ and liquibase-core, and the
              postgresql Testcontainers module. Test scope only. -->
-        <jooq.version>3.21.9</jooq.version>
+        <jooq.version>3.21.10</jooq.version>
         <liquibase.version>5.0.4</liquibase.version>
         <jakarta-xml-bind.version>4.0.5</jakarta-xml-bind.version>
     </properties>
