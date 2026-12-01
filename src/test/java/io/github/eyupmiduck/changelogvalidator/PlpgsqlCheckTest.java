@@ -93,7 +93,8 @@ class PlpgsqlCheckTest {
             statement.execute("CREATE SCHEMA checked");
             statement.execute("CREATE SCHEMA checked_fatal");
             statement.execute("""
-                    CREATE FUNCTION checked.clean() RETURNS integer LANGUAGE plpgsql IMMUTABLE AS $$
+                    CREATE FUNCTION checked.clean() RETURNS integer LANGUAGE plpgsql IMMUTABLE
+                    SET search_path = pg_catalog, pg_temp AS $$
                     BEGIN
                         RETURN 1;
                     END;
@@ -118,9 +119,10 @@ class PlpgsqlCheckTest {
             statement.execute("CREATE TABLE checked.audited(id integer, updated_at timestamptz)");
             statement.execute("CREATE TABLE checked.audited_broken(id integer, updated_at timestamptz)");
             statement.execute("""
-                    CREATE FUNCTION checked.trigger_clean() RETURNS trigger LANGUAGE plpgsql AS $$
+                    CREATE FUNCTION checked.trigger_clean() RETURNS trigger LANGUAGE plpgsql
+                    SET search_path = pg_catalog, pg_temp AS $$
                     BEGIN
-                        NEW.updated_at := now();
+                        NEW.updated_at := pg_catalog.now();
                         RETURN NEW;
                     END;
                     $$""");
@@ -132,9 +134,10 @@ class PlpgsqlCheckTest {
                     END;
                     $$""");
             statement.execute("""
-                    CREATE FUNCTION checked.trigger_unattached() RETURNS trigger LANGUAGE plpgsql AS $$
+                    CREATE FUNCTION checked.trigger_unattached() RETURNS trigger LANGUAGE plpgsql
+                    SET search_path = pg_catalog, pg_temp AS $$
                     BEGIN
-                        NEW.updated_at := now();
+                        NEW.updated_at := pg_catalog.now();
                         RETURN NEW;
                     END;
                     $$""");
