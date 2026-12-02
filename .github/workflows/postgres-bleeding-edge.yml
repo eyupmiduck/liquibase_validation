@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   sweep:
-    uses: eyupmiduck/workflow_library/.github/workflows/postgres-bleeding-edge.yml@af93e577bdb6b5dfaf622b5a448e46d830e719cc
+    uses: eyupmiduck/workflow_library/.github/workflows/postgres-bleeding-edge.yml@a67337df3f1b0d48bb2b8143e4dd8aab578467eb
     with:
       project: liquibase_validation
       build-custom-image: false
