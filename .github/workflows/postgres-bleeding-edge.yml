@@ -1,0 +1,24 @@
+name: PostgreSQL bleeding-edge sweep
+
+on:
+  schedule:
+    # Weekly on Monday, staggered from dml_utils and ddl_utils. The reusable
+    # workflow resolves the newest published official PostgreSQL alpine tag,
+    # including a future beta or rc.
+    - cron: "37 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-bleeding-edge
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    uses: eyupmiduck/workflow_library/.github/workflows/postgres-bleeding-edge.yml@af93e577bdb6b5dfaf622b5a448e46d830e719cc
+    with:
+      project: liquibase_validation
+      build-custom-image: false
+      maven-command: ./mvnw --batch-mode --no-transfer-progress verify
