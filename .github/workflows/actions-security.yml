@@ -1,0 +1,96 @@
+name: Actions security
+
+# Supply-chain checks for the workflow files themselves, run whenever a
+# workflow or the Dependabot config changes:
+#
+#   lockfile  verifies that .github/workflows/actions.lock is current and that
+#             every locked commit still resolves (gh actions-lock --verify).
+#   zizmor    statically audits the workflows (template injection, excessive
+#             permissions, unsafe triggers, ...).
+#
+# Adopt or update the lockfile with:
+#
+#   gh extension install github/gh-actions-lock
+#   gh actions-lock
+#
+# Dependabot refreshes an action and its matching lockfile entry in the same
+# pull request. The two checks need the `lockfile` job's result as a required
+# status check to block a stale lock from merging.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actions-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lockfile:
+    name: Workflow lockfile
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # The extension reads and writes the lockfile, so its version is part of
+      # the trust chain: bump the pin deliberately.
+      - name: Install gh-actions-lock
+        env:
+          GH_ACTIONS_LOCK_VERSION: v0.5.1
+        run: gh extension install github/gh-actions-lock --pin "${GH_ACTIONS_LOCK_VERSION}"
+
+      - name: Verify the lockfile is current
+        run: gh actions-lock --verify
+
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # A static binary with no runtime dependencies. Pin the version so the
+      # audit set is reproducible, and bump it deliberately.
+      - name: Install zizmor
+        env:
+          ZIZMOR_VERSION: 1.33.1
+        run: |
+          set -euo pipefail
+          curl -sSfL \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "${RUNNER_TEMP}" zizmor
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+
+      # Audit the repository root, not just .github/workflows, so the Dependabot
+      # config is audited too. zizmor is root-aware since v1.32: it does not
+      # descend into the scripts/ submodule's own workflows.
+      - name: Audit the workflows
+        run: zizmor --format plain .
