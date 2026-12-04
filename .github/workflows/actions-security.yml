@@ -1,7 +1,9 @@
 name: Actions security
 
-# Supply-chain checks for the workflow files themselves, run whenever a
-# workflow or the Dependabot config changes:
+# Supply-chain checks for the workflow files themselves, run on every pull
+# request and on every push to main. They run even when no workflow file
+# changed: they are required status checks, and a path-filtered workflow
+# leaves its required checks pending forever.
 #
 #   lockfile  verifies that .github/workflows/actions.lock is current and that
 #             every locked commit still resolves (gh actions-lock --verify).
@@ -14,20 +16,13 @@ name: Actions security
 #   gh actions-lock
 #
 # Dependabot refreshes an action and its matching lockfile entry in the same
-# pull request. The two checks need the `lockfile` job's result as a required
-# status check to block a stale lock from merging.
+# pull request.
 
 on:
   pull_request:
-    paths:
-      - ".github/workflows/**"
-      - ".github/dependabot.yml"
   push:
     branches:
       - main
-    paths:
-      - ".github/workflows/**"
-      - ".github/dependabot.yml"
   workflow_dispatch:
 
 permissions:
