@@ -7,8 +7,10 @@ name: Dependabot auto-merge
 #
 # `pull_request_target` gives the run a read/write GITHUB_TOKEN, which
 # Dependabot's `pull_request` runs lack. The shared workflow never checks out
-# or executes the pull request's code.
-on: pull_request_target
+# or executes the pull request's code. GitHub blocks pull_request_target by
+# default for affected public repositories since 2026-12-02; allow it
+# explicitly in the repository's Actions event policy.
+on: pull_request_target # zizmor: ignore[dangerous-triggers] no PR code is executed
 
 permissions:
   contents: write
@@ -16,11 +18,13 @@ permissions:
 
 jobs:
   auto-merge:
-    # Defense in depth: the shared workflow also checks the actor/update type,
+    # Defense in depth: the shared workflow also checks the author/update type,
     # but only Dependabot PRs targeting main should reach a write-capable run.
+    # The pull request author is the trustworthy signal; github.actor describes
+    # who acted on the context and is spoofable (zizmor bot-conditions).
     # The pin was audited as a reusable workflow that never checks out PR code.
     if: >-
-      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.base.ref == 'main'
     concurrency:
       group: dependabot-automerge-${{ github.event.pull_request.number }}
