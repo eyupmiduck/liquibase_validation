@@ -47,7 +47,7 @@ jobs:
           cache: maven
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4.39.4
+        uses: github/codeql-action/init@v4.39.5
         with:
           languages: java-kotlin
           build-mode: autobuild
@@ -57,6 +57,6 @@ jobs:
         # succeed. Keep the analysis result green there; same-repo PRs, pushes
         # and scheduled runs still publish results.
         continue-on-error: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        uses: github/codeql-action/analyze@v4.39.4
+        uses: github/codeql-action/analyze@v4.39.5
         with:
           category: "/language:java-kotlin"
