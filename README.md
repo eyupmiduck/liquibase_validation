@@ -281,8 +281,11 @@ requires an explicit `<rollback>`, including for structured change types that
 Liquibase can invert automatically, so an empty `<rollback/>` accepts a change
 that needs no reversal. It is accepted when a `<rollback>` block is present (including an empty one, or
 `<rollback changeSetId="..."/>` that references
-another changeset) and when the changeset is `runOnChange` with a stored-routine
-body (re-running the body replaces it). It is a warning and opt-in.
+another changeset) and when the changeset is `runOnChange` and its PostgreSQL
+statements are solely routine definitions (`CREATE`/`ALTER` `FUNCTION` or
+`PROCEDURE`, or `COMMENT ON` one); re-running replaces the routine, while a
+top-level DDL statement in the same routine file is not exempt. It is a warning
+and opt-in.
 
 ```xml
 <!-- Reported: no rollback. -->
@@ -415,9 +418,10 @@ Forward and rollback SQL are both checked, because a raw rollback `ALTER TABLE`
 takes the same lock. The structured change types that render to `ALTER TABLE`
 (for example `<addColumn>`, `<dropColumn>`, `<modifyDataType>`, `<renameTable>`,
 `<dropForeignKeyConstraint>` and `<dropUniqueConstraint>`) are reported too, so a
-structured change cannot hide one. A stored-routine body is the
-helper's own implementation rather than a caller's raw statement, so it is
-exempt. The rule is an error and on by default. A project whose changelog
+structured change cannot hide one. The dollar-quoted body of a stored routine
+is opaque and not scanned as a caller's raw statement, while top-level
+statements beside a routine declaration in a routine file are still checked.
+The rule is an error and on by default. A project whose changelog
 genuinely needs a raw `ALTER TABLE` accepts it with a whitelist entry.
 
 ```xml

@@ -423,6 +423,33 @@ class ProjectAnalysisTest {
     }
 
     @Test
+    void projectRulesSeeTopLevelStatementsInRoutineFiles() throws IOException {
+        write("functions/app/f.sql",
+                "CREATE OR REPLACE FUNCTION app.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"
+                        + "CREATE TABLE app.t (id int);\n");
+        Path changes = root.resolve("changes1.xml");
+        Files.writeString(changes, ChangelogTestSupport.changelog("""
+                <changeSet id="a" author="me">
+                    <createProcedure path="functions/app/f.sql" relativeToChangelogFile="true"/>
+                </changeSet>
+                <changeSet id="b" author="me">
+                    <sql>CREATE TABLE app.t (id int);</sql>
+                </changeSet>
+                """));
+        Path master = root.resolve("master.xml");
+        Files.writeString(master, ChangelogTestSupport.changelog(
+                "<include file=\"changes1.xml\" relativeToChangelogFile=\"true\"/>"));
+        ChangelogProject project = ChangelogModel.project(root, master);
+        LinterConfig config = new LinterConfig(null, Severity.ERROR, List.of(),
+                List.of(DuplicateObjectRule.ID), Map.of());
+
+        List<Finding> findings = new Linter(List.of(), List.of(), List.of(new DuplicateObjectRule()), config)
+                .lint(project);
+
+        assertEquals(1, findings.size(), findings.toString());
+    }
+
+    @Test
     void relativizesAgainstAnAbsoluteRoot() {
         Path relativeRoot = Path.of("src");
         Path absoluteFile = Path.of("src/functions/app/foo.sql").toAbsolutePath();

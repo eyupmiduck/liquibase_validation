@@ -124,16 +124,34 @@ class BlockRawAlterTableRuleTest {
     }
 
     /**
-     * A routine body that itself runs {@code ALTER TABLE} is the wrapper's
-     * implementation, not a caller's raw statement, so it is exempt.
+     * A dollar-quoted routine body is opaque, so an {@code ALTER TABLE} inside
+     * the body is not a caller's raw statement and is not reported.
      */
     @Test
-    void ignoresRoutineBodies() {
+    void ignoresAlterTableInsideAdollarQuotedRoutineBody() {
         List<Rule.Violation> forward = new BlockRawAlterTableRule().check(context(RuleTestSupport.unit(
                 SqlSource.Kind.ROUTINE_BODY,
                 "CREATE FUNCTION foo() RETURNS void AS $$ BEGIN ALTER TABLE t ADD COLUMN c int; END; $$ LANGUAGE plpgsql;")));
 
         assertTrue(forward.isEmpty());
+    }
+
+    /**
+     * A top-level {@code ALTER TABLE} beside a routine declaration in a
+     * {@code createProcedure} file is not part of the routine body and is
+     * reported with its own line.
+     */
+    @Test
+    void reportsTopLevelAlterTableInARoutineFile() {
+        List<Rule.Violation> violations = new BlockRawAlterTableRule().check(context(RuleTestSupport.unit(
+                SqlSource.Kind.ROUTINE_BODY,
+                "CREATE OR REPLACE FUNCTION app.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"
+                        + "ALTER TABLE app.orders ADD COLUMN note text;\n"
+                        + "COMMENT ON FUNCTION app.f IS 'f';")));
+
+        assertEquals(1, violations.size(), violations.toString());
+        assertEquals(2, violations.getFirst().line());
+        assertTrue(violations.getFirst().message().contains("on app.orders"));
     }
 
     /**

@@ -105,6 +105,48 @@ final class RuleSupport {
     }
 
     /**
+     * Returns whether a statement is a {@code CREATE [OR REPLACE] FUNCTION} or
+     * {@code CREATE [OR REPLACE] PROCEDURE} declaration.
+     *
+     * @param tokens the statement's non-trivia tokens
+     * @return {@code true} for a routine declaration
+     */
+    static boolean isRoutineDeclaration(List<Token> tokens) {
+        if (!TokenWords.at(tokens, 0, "CREATE")) {
+            return false;
+        }
+        int cursor = 1;
+        if (TokenWords.at(tokens, cursor, "OR") && TokenWords.at(tokens, cursor + 1, "REPLACE")) {
+            cursor += 2;
+        }
+        return TokenWords.at(tokens, cursor, "FUNCTION")
+                || TokenWords.at(tokens, cursor, "PROCEDURE");
+    }
+
+    /**
+     * Returns whether a statement belongs to a stored routine's definition:
+     * creating, altering or commenting on a function or procedure. A routine
+     * changeset may contain these statements without becoming irreversible DDL,
+     * but any other top-level statement makes the exemption inapplicable.
+     *
+     * @param tokens the statement's non-trivia tokens
+     * @return {@code true} for a routine definition or metadata statement
+     */
+    static boolean isRoutineDefinitionStatement(List<Token> tokens) {
+        if (isRoutineDeclaration(tokens)) {
+            return true;
+        }
+        if ((TokenWords.at(tokens, 0, "ALTER") || TokenWords.at(tokens, 0, "COMMENT"))
+                && (!TokenWords.at(tokens, 0, "COMMENT")
+                || TokenWords.at(tokens, 1, "ON"))) {
+            int cursor = TokenWords.at(tokens, 0, "COMMENT") ? 2 : 1;
+            return TokenWords.at(tokens, cursor, "FUNCTION")
+                    || TokenWords.at(tokens, cursor, "PROCEDURE");
+        }
+        return false;
+    }
+
+    /**
      * Returns whether the token stream contains an {@code ALTER TABLE} phrase at
      * any position. An unsplit command can hold several commands, so a rule that
      * only inspects the first tokens would miss a later {@code ALTER TABLE}.
