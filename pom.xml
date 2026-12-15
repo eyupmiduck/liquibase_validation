@@ -53,6 +53,12 @@
              major bump, after recording the break in CONTRIBUTING.md. Accepted
              individual changes belong in the plugin's excludes list. -->
         <japicmp.breakOnIncompatible>true</japicmp.breakOnIncompatible>
+        <pitest.version>1.31.0</pitest.version>
+        <pitest.junit5.version>1.2.3</pitest.junit5.version>
+        <!-- Harness coverage floor measured over the classes shipped in the
+             `tests` classifier jar (test classes excluded). -->
+        <harness.coverage.line.min>0.80</harness.coverage.line.min>
+        <harness.coverage.branch.min>0.70</harness.coverage.branch.min>
     </properties>
 
     <dependencyManagement>
@@ -198,6 +204,22 @@
             <version>${postgresql.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- JaCoCo reader APIs for the verify-phase harness coverage gate; the
+             shared test-support classes live in test-classes, so the standard
+             jacoco:report execution (which reads target/classes) cannot see them.
+             Test scope only, not packaged. -->
+        <dependency>
+            <groupId>org.jacoco</groupId>
+            <artifactId>org.jacoco.core</artifactId>
+            <version>${jacoco.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jacoco</groupId>
+            <artifactId>org.jacoco.report</artifactId>
+            <version>${jacoco.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <!-- Published to GitHub Packages on push to main. The repository id
@@ -276,6 +298,11 @@
                     <artifactId>cyclonedx-maven-plugin</artifactId>
                     <version>2.9.3</version>
                 </plugin>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>exec-maven-plugin</artifactId>
+                    <version>3.8.0</version>
+                </plugin>
             </plugins>
         </pluginManagement>
 
@@ -343,7 +370,77 @@
                                         </limit>
                                     </limits>
                                 </rule>
+                                <!-- Per-package branch floors so a weak package
+                                     cannot hide behind the bundle average. The
+                                     current baseline is lexer ~0.90, sql
+                                     ~0.85, rules ~0.76; keep modest headroom. -->
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>io.github.eyupmiduck.changelogvalidator.linter.lexer</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.85</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>io.github.eyupmiduck.changelogvalidator.linter.sql</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.80</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>io.github.eyupmiduck.changelogvalidator.linter.rules</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.70</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
                             </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- The harness classes live in target/test-classes and ship in the
+                 `tests` classifier, so the main JaCoCo bundle does not measure
+                 them. This gate reads the same jacoco.exec and enforces a line
+                 and branch floor on the classes actually shipped in that jar. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>harness-coverage-gate</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>io.github.eyupmiduck.changelogvalidator.build.HarnessCoverageGate</mainClass>
+                            <classpathScope>test</classpathScope>
+                            <arguments>
+                                <argument>${project.build.directory}/jacoco.exec</argument>
+                                <argument>${project.build.testOutputDirectory}/io/github/eyupmiduck/changelogvalidator/testing</argument>
+                                <argument>${harness.coverage.line.min}</argument>
+                                <argument>${harness.coverage.branch.min}</argument>
+                            </arguments>
                         </configuration>
                     </execution>
                 </executions>
@@ -595,6 +692,62 @@
                                 </configuration>
                             </execution>
                         </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- Optional mutation testing profile. Scoped to the lexer, statement
+             splitter, transaction classifier and the production-safety rules;
+             run with -Ppit (for example ./mvnw -Ppit test-compile
+             org.pitest:pitest-maven:mutationCoverage). Not part of the default
+             verify lifecycle because mutation runs are much slower. -->
+        <profile>
+            <id>pit</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <version>${pitest.version}</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.pitest</groupId>
+                                <artifactId>pitest-junit5-plugin</artifactId>
+                                <version>${pitest.junit5.version}</version>
+                            </dependency>
+                        </dependencies>
+                        <configuration>
+                            <targetClasses>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.lexer.*</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitter*</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier*</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexCreationRule</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexDeletionRule</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireNotValidConstraintRule</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireIfExistsOnDropRule</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireRollbackRule</param>
+                            </targetClasses>
+                            <targetTests>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.lexer.*Test</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitterTest</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifierTest</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexCreationRuleTest</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexDeletionRuleTest</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireNotValidConstraintRuleTest</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireIfExistsOnDropRuleTest</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireRollbackRuleTest</param>
+                            </targetTests>
+                            <outputFormats>
+                                <param>HTML</param>
+                                <param>XML</param>
+                            </outputFormats>
+                            <reportsDirectory>${project.build.directory}/pit-reports</reportsDirectory>
+                            <timestampedReports>false</timestampedReports>
+                            <failWhenNoMutations>true</failWhenNoMutations>
+                            <!-- Baseline is ~83%; keep headroom while catching
+                                 a substantial loss of mutation strength. -->
+                            <mutationThreshold>70</mutationThreshold>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>

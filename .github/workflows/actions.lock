@@ -20,6 +20,10 @@ workflows:
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'github/codeql-action@v4.39.5'
+    '.github/workflows/mutation.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-java@v6.3.0'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/postgres-bleeding-edge.yml': []
     '.github/workflows/publish.yml':
         - 'actions/checkout@v7.0.1'

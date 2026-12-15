@@ -21,12 +21,16 @@ Jackson and the SARIF schema validator).
 ```sh
 ./mvnw verify                                       # full build and tests (needs Docker)
 ./mvnw test -Dtest=ChangelogValidatorTest           # one test class
+./mvnw -Ppit test-compile org.pitest:pitest-maven:mutationCoverage
+                                                    # optional scoped mutation run
 ```
 
 The build fails on any javac lint warning (`-Xlint:all -Werror`), enforces
 `requireMavenVersion`, `requireJavaVersion`, and dependency convergence, checks
-JaCoCo line/branch coverage, and runs the API compatibility gate on the main
-and `tests` jars.
+JaCoCo line/branch coverage (including per-package branch floors for the lexer,
+SQL splitter/classifier and rule packages plus a floor for the shipped harness
+classes), and runs the API compatibility gate on the main and `tests` jars. A
+weekly CI workflow also runs the scoped PIT mutation profile.
 
 ## Project layout
 
