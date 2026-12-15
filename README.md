@@ -1064,11 +1064,12 @@ different name.
 - only routines listed in `allowedSecurityDefiners()` may be
   `SECURITY DEFINER`; an allow-list entry that is no longer a definer is stale
 - a `SECURITY DEFINER` routine must pin a `search_path` that includes
-  `pg_catalog`
+  `pg_catalog` as an exact element and places `pg_temp` last
 - each routine in `catalogRoutines()` must pin a `search_path` that includes
-  `pg_catalog`
+  `pg_catalog` as an exact element
 - no routine may pin a caller-controlled or mutable path: `$user`, `DEFAULT`
-  and `public` are rejected
+  and `public` are rejected as exact elements (schema names that merely contain
+  those strings are accepted), and empty elements (`""`) are rejected
 - each routine in `expectedProcedures()` must really be a procedure
 
 The contract is non-vacuous. `routineSchemas()` defaults to the profile's

@@ -11,11 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Contract for a consuming project's routine-security test: {@code SECURITY
- * DEFINER} is allowed only for listed routines, every definer pins a safe
- * {@code search_path}, configured catalog-inspecting routines pin
- * {@code pg_catalog}, no routine uses a caller-controlled {@code search_path}
- * ({@code $user} or {@code DEFAULT}), and a declared procedure really is a
- * procedure.
+ * DEFINER} is allowed only for listed routines, every definer pins
+ * {@code pg_catalog} and places {@code pg_temp} last in its {@code search_path},
+ * configured catalog-inspecting routines pin {@code pg_catalog}, no routine
+ * uses a caller-controlled {@code search_path} ({@code $user} or
+ * {@code DEFAULT}) or includes {@code public}, and a declared procedure really
+ * is a procedure. Search-path elements are compared exactly, never by
+ * substring.
  *
  * <p>A consumer extends this class and returns its one {@link ProjectProfile}
  * from {@link #projectProfile()}; {@link #routineSchemas()} defaults to the
@@ -105,22 +107,69 @@ public abstract class RoutineSecurityContract extends PostgresTestBase {
             }
             return;
         }
-        String normalized = searchPath.toLowerCase(Locale.ROOT);
-        if (normalized.contains("$user") || normalized.contains("default")) {
+        List<String> elements = searchPathElements(searchPath);
+        boolean callerControlled = elements.stream()
+                .map(element -> element.toLowerCase(Locale.ROOT))
+                .anyMatch(element -> element.equals("$user") || element.equals("default"));
+        if (callerControlled) {
             unsafeSearchPaths.add(name + ": caller-controlled search_path=" + searchPath);
         }
-        if (normalized.contains("public")) {
+        if (elements.stream().anyMatch(String::isEmpty)) {
+            unsafeSearchPaths.add(name
+                    + ": search_path must not contain an empty schema (search_path=" + searchPath + ")");
+        }
+        if (elements.stream().anyMatch(element -> element.equalsIgnoreCase("public"))) {
             unsafeSearchPaths.add(name
                     + ": search_path must not include public (search_path=" + searchPath + ")");
         }
-        if (routine.securityDefiner() && !normalized.contains("pg_catalog")) {
-            unsafeSearchPaths.add(name
-                    + ": SECURITY DEFINER must pin pg_catalog (search_path=" + searchPath + ")");
+        if (routine.securityDefiner()) {
+            if (!elements.contains("pg_catalog")) {
+                unsafeSearchPaths.add(name
+                        + ": SECURITY DEFINER must pin pg_catalog (search_path=" + searchPath + ")");
+            }
+            if (elements.isEmpty() || !"pg_temp".equals(elements.getLast())) {
+                unsafeSearchPaths.add(name
+                        + ": SECURITY DEFINER must place pg_temp last (search_path=" + searchPath + ")");
+            }
         }
     }
 
+    /**
+     * Parses a PostgreSQL {@code search_path} setting into its schema elements,
+     * stripping surrounding double quotes and unescaping doubled quotes.
+     */
+    private static List<String> searchPathElements(String searchPath) {
+        List<String> elements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < searchPath.length(); i++) {
+            char c = searchPath.charAt(i);
+            if (quoted) {
+                if (c == '"') {
+                    if (i + 1 < searchPath.length() && searchPath.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        quoted = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                quoted = true;
+            } else if (c == ',') {
+                elements.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        elements.add(current.toString().trim());
+        return elements;
+    }
+
     private static boolean pinsPgCatalog(String searchPath) {
-        return searchPath != null && searchPath.toLowerCase(Locale.ROOT).contains("pg_catalog");
+        return searchPath != null && searchPathElements(searchPath).contains("pg_catalog");
     }
 
     /**

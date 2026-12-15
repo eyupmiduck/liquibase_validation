@@ -49,7 +49,8 @@ class RoutineSecurityCheckTest extends PostgresTestBase {
             statement.execute("CREATE FUNCTION " + SAFE + ".catalog_pinned() RETURNS integer"
                     + " LANGUAGE sql SET search_path = pg_catalog AS 'SELECT 1'");
             statement.execute("CREATE PROCEDURE " + SAFE + ".safe_proc() LANGUAGE plpgsql"
-                    + " SECURITY DEFINER SET search_path = pg_catalog AS $$ BEGIN NULL; END; $$");
+                    + " SECURITY DEFINER SET search_path = pg_catalog, pg_temp"
+                    + " AS $$ BEGIN NULL; END; $$");
 
             statement.execute("""
                     CREATE FUNCTION security_check.bare_definer() RETURNS integer
@@ -72,6 +73,30 @@ class RoutineSecurityCheckTest extends PostgresTestBase {
                     CREATE FUNCTION security_check.public_definer() RETURNS integer
                         LANGUAGE sql SECURITY DEFINER
                         SET search_path = pg_catalog, public
+                        AS 'SELECT 1'
+                    """);
+            statement.execute("""
+                    CREATE FUNCTION security_check.pg_catalog_only_definer() RETURNS integer
+                        LANGUAGE sql SECURITY DEFINER
+                        SET search_path = pg_catalog
+                        AS 'SELECT 1'
+                    """);
+            statement.execute("""
+                    CREATE FUNCTION security_check.reversed_path_definer() RETURNS integer
+                        LANGUAGE sql SECURITY DEFINER
+                        SET search_path = pg_temp, pg_catalog
+                        AS 'SELECT 1'
+                    """);
+            statement.execute("""
+                    CREATE FUNCTION security_check.substring_catalog_definer() RETURNS integer
+                        LANGUAGE sql SECURITY DEFINER
+                        SET search_path = my_pg_catalog_x
+                        AS 'SELECT 1'
+                    """);
+            statement.execute("""
+                    CREATE FUNCTION security_check.publications_invoker() RETURNS integer
+                        LANGUAGE sql
+                        SET search_path = publications_schema
                         AS 'SELECT 1'
                     """);
             statement.execute("CREATE FUNCTION " + CHECK + ".catalog_no_pin() RETURNS integer"
@@ -174,6 +199,45 @@ class RoutineSecurityCheckTest extends PostgresTestBase {
         assertTrue(report.unsafeSearchPaths().stream()
                         .anyMatch(problem -> problem.startsWith(CHECK + ".public_definer")
                                 && problem.contains("must not include public")),
+                report.unsafeSearchPaths().toString());
+    }
+
+    /**
+     * A definer must pin {@code pg_catalog} as an exact element and {@code
+     * pg_temp} last, so {@code pg_catalog} alone, reversed elements and a
+     * substring-only match are each reported.
+     */
+    @Test
+    void reportsDefinersWithoutSafePgCatalogAndPgTempElements() throws Exception {
+        RoutineSecurityContract.Report report = inspect(CHECK,
+                Set.of(CHECK + ".pg_catalog_only_definer", CHECK + ".reversed_path_definer",
+                        CHECK + ".substring_catalog_definer"),
+                Set.of(), Set.of());
+
+        assertTrue(report.unsafeSearchPaths().stream()
+                        .anyMatch(problem -> problem.startsWith(CHECK + ".pg_catalog_only_definer")
+                                && problem.contains("pg_temp")),
+                report.unsafeSearchPaths().toString());
+        assertTrue(report.unsafeSearchPaths().stream()
+                        .anyMatch(problem -> problem.startsWith(CHECK + ".reversed_path_definer")
+                                && problem.contains("pg_temp")),
+                report.unsafeSearchPaths().toString());
+        assertTrue(report.unsafeSearchPaths().stream()
+                        .anyMatch(problem -> problem.startsWith(CHECK + ".substring_catalog_definer")
+                                && problem.contains("pg_catalog")),
+                report.unsafeSearchPaths().toString());
+    }
+
+    /**
+     * A non-definer pinned to an ordinary schema whose name is not a reserved
+     * search-path element is not reported.
+     */
+    @Test
+    void acceptsANonDefinerPinnedToACustomSchema() throws Exception {
+        RoutineSecurityContract.Report report = inspect(CHECK, Set.of(), Set.of(), Set.of());
+
+        assertTrue(report.unsafeSearchPaths().stream()
+                        .noneMatch(problem -> problem.startsWith(CHECK + ".publications_invoker")),
                 report.unsafeSearchPaths().toString());
     }
 
