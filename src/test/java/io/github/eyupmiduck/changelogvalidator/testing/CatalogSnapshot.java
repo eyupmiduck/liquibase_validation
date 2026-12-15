@@ -279,17 +279,33 @@ public final class CatalogSnapshot {
      * {@code aclexplode} cannot make two equivalent ACLs differ.
      */
     private static String acl(String column) {
-        return "COALESCE((SELECT jsonb_agg(jsonb_build_object("
+        return "COALESCE(" + aclEntries(column) + ", '[]'::jsonb)";
+    }
+
+    /**
+     * Like {@link #acl(String)}, but renders a NULL ACL or an explicit ACL
+     * equal to PostgreSQL's default ACL as {@code []}, so restoring privileges
+     * with REVOKE/GRANT does not look different from never having changed them.
+     */
+    private static String acl(String column, String defaultAcl) {
+        String actual = aclEntries(column);
+        String expected = aclEntries(defaultAcl);
+        return "CASE WHEN " + column + " IS NULL OR " + actual + " = " + expected
+                + " THEN '[]'::jsonb ELSE COALESCE(" + actual + ", '[]'::jsonb) END";
+    }
+
+    private static String aclEntries(String column) {
+        return "(SELECT jsonb_agg(jsonb_build_object("
                 + "'grantee', COALESCE(pg_get_userbyid(x.grantee), 'PUBLIC'), "
                 + "'privilege', x.privilege_type, 'grantable', x.is_grantable) "
                 + "ORDER BY COALESCE(pg_get_userbyid(x.grantee), 'PUBLIC'), x.privilege_type) "
-                + "FROM aclexplode(" + column + ") x), '[]'::jsonb)";
+                + "FROM aclexplode(" + column + ") x)";
     }
 
     private static String schemaQuery() {
         return "SELECT 'schema/' || n.nspname, jsonb_pretty(jsonb_build_object("
                 + "'owner', pg_get_userbyid(n.nspowner), "
-                + "'acl', " + acl("n.nspacl") + ", "
+                + "'acl', " + acl("n.nspacl", "acldefault('n', n.nspowner)") + ", "
                 + "'comment', obj_description(n.oid, 'pg_namespace'))) "
                 + "FROM pg_namespace n WHERE n.nspname = ANY (?)";
     }
@@ -320,7 +336,7 @@ public final class CatalogSnapshot {
                 + "'partition_key', CASE WHEN c.relkind = 'p' THEN pg_get_partkeydef(c.oid) END, "
                 + "'partition_bound', CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound, c.oid) END, "
                 + "'options', to_jsonb(c.reloptions), "
-                + "'acl', " + acl("c.relacl") + ", "
+                + "'acl', " + acl("c.relacl", "acldefault('r', c.relowner)") + ", "
                 + "'comment', obj_description(c.oid, 'pg_class'))) "
                 + "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                 + "WHERE n.nspname = ANY (?) AND c.relkind IN ('r', 'p', 'v', 'm', 'f')";
@@ -335,7 +351,7 @@ public final class CatalogSnapshot {
                 + "'collation', CASE WHEN a.attcollation <> t.typcollation "
                 + "THEN (SELECT col.collname FROM pg_collation col WHERE col.oid = a.attcollation) END, "
                 + "'default', pg_get_expr(ad.adbin, ad.adrelid), "
-                + "'acl', " + acl("a.attacl") + ", "
+                + "'acl', " + acl("a.attacl", "acldefault('c', c.relowner)") + ", "
                 + "'comment', col_description(c.oid, a.attnum))) "
                 + "FROM pg_attribute a "
                 + "JOIN pg_class c ON c.oid = a.attrelid "
@@ -391,7 +407,7 @@ public final class CatalogSnapshot {
                 + "'start', s.seqstart, 'increment', s.seqincrement, "
                 + "'min', s.seqmin, 'max', s.seqmax, 'cache', s.seqcache, 'cycle', s.seqcycle, "
                 + "'owner', pg_get_userbyid(c.relowner), "
-                + "'acl', " + acl("c.relacl") + ", "
+                + "'acl', " + acl("c.relacl", "acldefault('s', c.relowner)") + ", "
                 + "'comment', obj_description(c.oid, 'pg_class'))) "
                 + "FROM pg_sequence s "
                 + "JOIN pg_class c ON c.oid = s.seqrelid "
@@ -405,7 +421,7 @@ public final class CatalogSnapshot {
                 + "'not_null', t.typnotnull, "
                 + "'default', t.typdefault, "
                 + "'owner', pg_get_userbyid(t.typowner), "
-                + "'acl', " + acl("t.typacl") + ", "
+                + "'acl', " + acl("t.typacl", "acldefault('T', t.typowner)") + ", "
                 + "'comment', obj_description(t.oid, 'pg_type'), "
                 + "'constraints', COALESCE((SELECT jsonb_agg(jsonb_build_object("
                 + "'name', con.conname, 'definition', pg_get_constraintdef(con.oid, true)) ORDER BY con.conname) "
@@ -418,7 +434,7 @@ public final class CatalogSnapshot {
         return "SELECT 'type/' || n.nspname || '.' || t.typname, jsonb_pretty(jsonb_build_object("
                 + "'typtype', t.typtype, "
                 + "'owner', pg_get_userbyid(t.typowner), "
-                + "'acl', " + acl("t.typacl") + ", "
+                + "'acl', " + acl("t.typacl", "acldefault('T', t.typowner)") + ", "
                 + "'comment', obj_description(t.oid, 'pg_type'), "
                 + "'attributes', CASE WHEN t.typtype = 'c' THEN (SELECT jsonb_agg(jsonb_build_object("
                 + "'name', a.attname, 'type', format_type(a.atttypid, a.atttypmod)) ORDER BY a.attnum) "
@@ -452,7 +468,7 @@ public final class CatalogSnapshot {
                 + "'security_definer', p.prosecdef, 'leakproof', p.proleakproof, "
                 + "'parallel', p.proparallel, 'cost', p.procost, 'rows', p.prorows, "
                 + "'owner', pg_get_userbyid(p.proowner), "
-                + "'acl', " + acl("p.proacl") + ", "
+                + "'acl', " + acl("p.proacl", "acldefault('f', p.proowner)") + ", "
                 + "'comment', obj_description(p.oid, 'pg_proc'), "
                 + "'definition', " + lines("pg_get_functiondef(p.oid)") + ")) "
                 + "FROM pg_proc p "

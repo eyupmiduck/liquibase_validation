@@ -302,4 +302,28 @@ class CatalogSnapshotTest extends PostgresTestBase {
         assertEquals(snapshot.get("relation/fixture.widget"), Files.readString(relation).strip());
         assertTrue(Files.isRegularFile(root.resolve("function/fixture.bump/(integer).json")));
     }
+    /**
+     * Materialising PostgreSQL's default owner or PUBLIC grants with an
+     * explicit REVOKE/GRANT round trip compares equal to the original NULL ACL.
+     */
+    @Test
+    void normalizesExplicitDefaultAcls() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("GRANT ALL ON SCHEMA " + FIXTURE + " TO CURRENT_USER");
+            statement.execute("GRANT ALL ON TABLE " + FIXTURE + ".widget TO CURRENT_USER");
+            statement.execute("GRANT ALL ON SEQUENCE " + FIXTURE + ".widget_seq TO CURRENT_USER");
+            statement.execute("REVOKE EXECUTE ON FUNCTION " + FIXTURE + ".bump(integer) FROM PUBLIC");
+            statement.execute("GRANT EXECUTE ON FUNCTION " + FIXTURE + ".bump(integer) TO PUBLIC");
+            statement.execute("REVOKE USAGE ON TYPE " + FIXTURE + ".color FROM PUBLIC");
+            statement.execute("GRANT USAGE ON TYPE " + FIXTURE + ".color TO PUBLIC");
+            statement.execute("REVOKE USAGE ON DOMAIN " + FIXTURE + ".positive_int FROM PUBLIC");
+            statement.execute("GRANT USAGE ON DOMAIN " + FIXTURE + ".positive_int TO PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertTrue(report.equivalent(), () -> report.describe(20));
+    }
+
 }
