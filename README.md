@@ -1330,11 +1330,15 @@ An empty table has no row to probe, so the result is empty.
 ## Releasing
 
 1. Bump `<version>` in `pom.xml` (no `-SNAPSHOT` suffix).
-2. Merge to `main`.
+2. Merge to `main` and wait for the `build` check on that commit to pass.
 3. Push a matching tag, e.g. `git tag v1.1.0 && git push origin v1.1.0`.
 
-The `Publish` workflow fails if the tag does not equal `v` + the POM version.
-Consumer POMs must then be updated to the new version explicitly.
+The `Publish` workflow fails if the tag does not equal `v` + the POM version,
+if the tag commit is not an ancestor of `origin/main`, or if the commit's
+`build` check is not green. It verifies the release without write credentials,
+publishes the SBOM as a workflow artifact, then deploys from a separate
+`packages: write` job. Consumer POMs must then be updated to the new version
+explicitly.
 
 ## Building
 

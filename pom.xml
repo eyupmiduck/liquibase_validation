@@ -23,6 +23,10 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Reproducible archives: maven-jar-plugin uses this timestamp for
+             entry times instead of the build clock. Override it on the command
+             line (for example with the commit timestamp) when desired. -->
+        <project.build.outputTimestamp>2026-12-13T00:00:00Z</project.build.outputTimestamp>
         <maven.compiler.release>25</maven.compiler.release>
         <junit.version>6.1.3</junit.version>
         <jacoco.version>0.8.16</jacoco.version>
@@ -261,6 +265,16 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-dependency-plugin</artifactId>
                     <version>3.11.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-help-plugin</artifactId>
+                    <version>3.5.2</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.cyclonedx</groupId>
+                    <artifactId>cyclonedx-maven-plugin</artifactId>
+                    <version>2.9.3</version>
                 </plugin>
             </plugins>
         </pluginManagement>
@@ -554,6 +568,36 @@
                     </snapshots>
                 </repository>
             </repositories>
+        </profile>
+        <!-- Generate a CycloneDX SBOM alongside the build. Enabled explicitly by
+             the Publish verify job so the ordinary verify lifecycle stays lean. -->
+        <profile>
+            <id>sbom</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>make-sbom</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>makeAggregateBom</goal>
+                                </goals>
+                                <configuration>
+                                    <projectType>library</projectType>
+                                    <schemaVersion>1.6</schemaVersion>
+                                    <outputFormat>json</outputFormat>
+                                    <outputName>bom</outputName>
+                                    <outputDirectory>${project.build.directory}</outputDirectory>
+                                    <includeTestScope>true</includeTestScope>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
     </profiles>
 </project>

@@ -11,37 +11,68 @@ concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
-  publish:
-    # Route the irreversible deploy through a protected environment so a
-    # mistyped tag cannot publish without the required reviewers configured on
-    # that environment.
-    environment: release
+  # The release verification runs without a packages-write token. It confirms
+  # the tag is an ancestor of main, that the commit's Build check is green, and
+  # that the full test suite passes before the deploy job is allowed to run.
+  verify:
+    name: Verify release
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
+      packages: read
+      checks: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
-          # Nothing in this job pushes commits; do not leave the packages-write
-          # token in .git/config for the build steps to read.
+          # Full history so origin/main is available for the ancestry check,
+          # and no credentials left behind for build steps to read.
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Require the tag commit to be on main
+        run: |
+          set -euo pipefail
+          if ! git show-ref --verify --quiet refs/remotes/origin/main; then
+            echo "::error::origin/main was not fetched; cannot verify the tag commit is on main" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::tag commit ${GITHUB_SHA} is not an ancestor of origin/main" >&2
+            exit 1
+          fi
+
+      - name: Require a green Build check for the tag commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          green="$(gh api \
+            "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=build&per_page=100" \
+            --jq '[.check_runs[] | select(.name == "build" and .status == "completed" and .conclusion == "success")] | length')"
+          if [ "${green}" -eq 0 ]; then
+            echo "::error::the required Build check has not passed for ${GITHUB_SHA}; wait for CI before tagging" >&2
+            exit 1
+          fi
 
       - name: Set up Java 25
         uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: "25"
-          # No Maven cache in the publish workflow: a cache entry written by a
-          # pull-request build is not trusted for a release (zizmor
-          # cache-poisoning). The build re-resolves its dependencies instead.
+          # Credentials for the GitHub Packages baseline artifact resolved by
+          # the API compatibility gate. No Maven cache in the publish workflow:
+          # a cache entry written by a pull-request build is not trusted for a
+          # release (zizmor cache-poisoning).
           server-id: github
-          server-username: GITHUB_ACTOR
-          server-password: GITHUB_TOKEN
+          server-username-env-var: GITHUB_ACTOR
+          server-password-env-var: GITHUB_TOKEN
 
       # Release artifacts are immutable, so the tag must name the version in
       # pom.xml (e.g. tag v0.1.0 for version 0.1.0).
@@ -69,7 +100,54 @@ jobs:
             exit 1
           fi
 
-      - name: Publish to GitHub Packages
-        run: ./mvnw --batch-mode --no-transfer-progress deploy
+      - name: Verify the release and generate the SBOM
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Read-only token for the GitHub Packages baseline artifact; the pom's
+          # github-packages profile supplies the repository URL.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./mvnw --batch-mode --no-transfer-progress verify -Psbom
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sbom
+          path: target/bom.json
+          retention-days: 90
+
+  deploy:
+    name: Deploy release
+    needs: verify
+    # Route the irreversible deploy through a protected environment so a
+    # mistyped tag cannot publish without the required reviewers configured on
+    # that environment.
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          # Nothing in this job pushes commits; do not leave the packages-write
+          # token in .git/config for the build steps to read.
+          persist-credentials: false
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          server-id: github
+          server-username-env-var: GITHUB_ACTOR
+          server-password-env-var: GITHUB_TOKEN
+
+      - name: Publish to GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        # The full verify phase already passed in the token-free verify job;
+        # skip test execution here, but compile tests so the tests jar is built.
+        # -Psbom attaches the CycloneDX SBOM to the deployed artifacts.
+        run: ./mvnw --batch-mode --no-transfer-progress deploy -DskipTests -Djacoco.skip=true -Psbom
