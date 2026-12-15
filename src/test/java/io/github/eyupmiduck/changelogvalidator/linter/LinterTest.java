@@ -624,6 +624,143 @@ class LinterTest {
     }
 
     /**
+     * A violation present in both forward-only and rollback-only contexts is
+     * direction-ambiguous and therefore cannot be hidden by a one-direction
+     * suppression.
+     */
+    @Test
+    void ambiguousDirectionIsNotSuppressedByOneDirection() throws IOException {
+        SqlSource forward = new SqlSource(SqlSource.Kind.INLINE_SQL, null,
+                "-- liquibase-linter:ignore test-forbidden-word reason=forward only\nSELECT bad",
+                true, ";", true, null, 1);
+        SqlSource rollback = new SqlSource(SqlSource.Kind.INLINE_SQL, null,
+                "-- liquibase-linter:ignore test-forbidden-word reason=forward only\nSELECT bad",
+                true, ";", true, null, 1);
+        ChangeSet changeSet = new ChangeSet("cs-1", "me", Path.of("/changelog.xml"), true, false,
+                null, null, null, List.of(forward), true, List.of(rollback));
+
+        List<Finding> findings = Linter.withRules(List.of(new BothDirectionsForbiddenWordRule()))
+                .lint(List.of(changeSet));
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.ruleId().equals(RULE_ID)),
+                findings.toString());
+    }
+
+    /**
+     * A project-rule violation at the changeset line is suppressed by an inline
+     * suppression naming that rule inside the changeset (changeset-wide scope).
+     */
+    @Test
+    void suppressesProjectRuleByNameAcrossChangesetScope() throws IOException {
+        ChangeSet changeSet = inlineChangeSet("""
+                -- liquibase-linter:ignore test-project-rule reason=accepted
+                SELECT 1""");
+        ProjectRule projectRule = new ProjectRule() {
+            @Override
+            public String id() {
+                return "test-project-rule";
+            }
+
+            @Override
+            public Severity defaultSeverity() {
+                return Severity.ERROR;
+            }
+
+            @Override
+            public String description() {
+                return "test project rule";
+            }
+
+            @Override
+            public String help() {
+                return "none";
+            }
+
+            @Override
+            public List<Violation> check(List<ChangeSet> changeSets) {
+                return List.of(new Violation(changeSets.getFirst(), null, "project violation", null));
+            }
+        };
+        Linter linter = new Linter(List.of(), List.of(projectRule), LinterConfig.defaults());
+
+        List<Finding> findings = linter.lint(List.of(changeSet));
+
+        assertTrue(findings.isEmpty(), findings.toString());
+    }
+
+    /**
+     * One suppression comment in an inline SQL-standard body is collected once,
+     * not once per overlapping token slice.
+     */
+    @Test
+    void countsOneSuppressionInsideAnInlineAtomicBody() throws IOException {
+        SqlSource source = new SqlSource(SqlSource.Kind.INLINE_SQL, null,
+                "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END;\n"
+                        + "-- liquibase-linter:ignore test-forbidden-word reason=not needed",
+                false, ";", true, null, 1);
+        ChangeSet changeSet = new ChangeSet("cs-1", "me", Path.of("/changelog.xml"), true, false,
+                null, null, null, List.of(source), false, List.of());
+
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(List.of(changeSet));
+
+        assertEquals(1, findings.stream().filter(f -> f.ruleId().equals("unused-inline-suppression")).count(),
+                findings.toString());
+    }
+
+    /**
+     * A suppression inside a BEGIN ATOMIC routine body is collected once even
+     * though both the unit tokens and the extracted body tokens contain it.
+     */
+    @Test
+    void countsOneSuppressionInsideABeginAtomicBody() throws IOException {
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule()))
+                .lint(List.of(inlineChangeSet("""
+                        CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC
+                        SELECT 1;
+                        -- liquibase-linter:ignore test-forbidden-word reason=inside body
+                        SELECT 2;
+                        END;""")));
+
+        assertEquals(1, findings.stream()
+                .filter(finding -> finding.ruleId().equals("unused-inline-suppression"))
+                .count(), findings.toString());
+    }
+
+    /**
+     * A suppression for the first statement on a line does not cover a later
+     * statement on the same line.
+     */
+    @Test
+    void scopesSuppressionByColumnWhenStatementsShareALine() throws IOException {
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule()))
+                .lint(List.of(inlineChangeSet("""
+                        -- liquibase-linter:ignore test-forbidden-word reason=first only
+                        SELECT 1; SELECT bad""")));
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.ruleId().equals(RULE_ID)),
+                findings.toString());
+        assertTrue(findings.stream().anyMatch(finding -> finding.ruleId().equals("unused-inline-suppression")),
+                findings.toString());
+    }
+
+    /**
+     * A multi-rule stale suppression reports its rule ids in insertion order.
+     */
+    @Test
+    void reportsStaleSuppressionRuleIdsInInsertionOrder() throws IOException {
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule(), new OptInRule()))
+                .lint(List.of(inlineChangeSet("""
+                        -- liquibase-linter:ignore test-opt-in,test-forbidden-word reason=not needed
+                        SELECT 1""")));
+
+        Finding stale = findings.stream()
+                .filter(finding -> finding.ruleId().equals("unused-inline-suppression"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(stale.message().contains("test-opt-in,test-forbidden-word"), stale.message());
+    }
+
+    /**
      * A rule that flags the word {@code bad} in forward SQL.
      */
     private static final class ForbiddenWordRule implements Rule {
@@ -656,6 +793,49 @@ class LinterTest {
                     if (token.matchesKeyword("bad")) {
                         violations.add(new Violation("uses the forbidden word", "remove it",
                                 body.unit().file(), token.line(), token.column()));
+                    }
+                }
+            }
+            return violations;
+        }
+    }
+
+    /**
+     * Like {@link ForbiddenWordRule}, but scans both directions, so identical
+     * forward and rollback SQL produces a direction-ambiguous violation.
+     */
+    private static final class BothDirectionsForbiddenWordRule implements Rule {
+        @Override
+        public String id() {
+            return RULE_ID;
+        }
+
+        @Override
+        public Severity defaultSeverity() {
+            return Severity.WARNING;
+        }
+
+        @Override
+        public String description() {
+            return "test rule for the word bad in both directions";
+        }
+
+        @Override
+        public String help() {
+            return "remove it";
+        }
+
+        @Override
+        public List<Violation> check(RuleContext context) {
+            List<Violation> violations = new ArrayList<>();
+            for (List<SqlUnit> units
+                    : List.of(context.forward(), context.rollback())) {
+                for (RoutineBodies.Body body : RoutineBodies.find(units)) {
+                    for (Token token : body.tokens()) {
+                        if (token.matchesKeyword("bad")) {
+                            violations.add(new Violation("uses the forbidden word", "remove it",
+                                    body.unit().file(), token.line(), token.column()));
+                        }
                     }
                 }
             }

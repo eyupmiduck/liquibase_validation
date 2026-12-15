@@ -95,8 +95,11 @@ class RuleSupportTest {
         assertEquals("t", RuleSupport.createdTableAt(words("CREATE UNLOGGED TABLE t (id int)"), 0));
         assertEquals("t", RuleSupport.createdTableAt(words("CREATE GLOBAL TEMPORARY TABLE t (id int)"), 0));
         assertEquals("t", RuleSupport.createdTableAt(words("CREATE LOCAL TEMP TABLE t (id int)"), 0));
-        assertNull(RuleSupport.createdTableAt(words("CREATE TEMPORARY TABLE IF NOT EXISTS t (id int)"), 0));
+        assertEquals("t", RuleSupport.createdTableAt(words("CREATE TEMPORARY TABLE IF NOT EXISTS t (id int)"), 0));
         assertNull(RuleSupport.createdTableAt(words("CREATE INDEX i ON t (id)"), 0));
+        assertEquals("t", RuleSupport.createdFreshTableAt(words("CREATE TABLE t (id int)"), 0));
+        assertNull(RuleSupport.createdFreshTableAt(
+                words("CREATE TEMPORARY TABLE IF NOT EXISTS t (id int)"), 0));
     }
 
     /**

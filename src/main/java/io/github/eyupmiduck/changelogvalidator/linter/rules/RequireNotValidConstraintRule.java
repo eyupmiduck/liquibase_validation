@@ -146,9 +146,11 @@ public final class RequireNotValidConstraintRule implements Rule {
                 collectTokens(RuleSupport.nonTriviaWithin(unit.tokens(), statement),
                         unit, createdTables, violations);
             }
-            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
-                collectTokens(body.tokens().stream().filter(token -> !token.isTrivia()).toList(),
-                        unit, createdTables, violations);
+            for (DoBodies.Body body : DoBodies.find(unit)) {
+                List<Token> bodyTokens = body.tokens().stream()
+                        .filter(token -> !token.isTrivia()).toList();
+                collectTokens(bodyTokens, unit, createdTables, violations);
+                collectTokens(RuleSupport.dynamicSqlTokens(bodyTokens), unit, createdTables, violations);
             }
         }
     }

@@ -132,6 +132,21 @@ class AuditColumnsCheckTest {
     }
 
     /**
+     * A malformed expected trigger function name fails fast instead of turning
+     * into a blanket "trigger missing" violation.
+     */
+    @Test
+    void rejectsMalformedExpectedTriggerFunctionNames() {
+        for (String malformed : List.of("set_updated_at", " audited.set_updated_at ",
+                "audited..set_updated_at", ".set_updated_at", "audited.", "\"audited\".set_updated_at")) {
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                    () -> AuditColumnsCheck.findViolations(
+                            connection, List.of("audited"), List.of(malformed)), malformed);
+            assertTrue(failure.getMessage().contains("schema.function"), malformed);
+        }
+    }
+
+    /**
      * A compliant table produces no violations.
      */
     @Test

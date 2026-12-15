@@ -200,6 +200,20 @@ class StructuredChangesTest {
     }
 
     /**
+     * A mergeColumns joinString containing a quote is escaped inside the
+     * generated SQL string literal instead of terminating it early.
+     */
+    @Test
+    void escapesJoinStringQuotesInMergeColumns() throws IOException {
+        String sql = rendered("<mergeColumns tableName=\"t\" column1Name=\"a\" column2Name=\"b\""
+                + " joinString=\"O'Reilly\" finalColumnName=\"ab\" finalColumnType=\"text\"/>");
+
+        assertEquals("ALTER TABLE t ADD COLUMN ab text; "
+                + "UPDATE t SET ab = a || 'O''Reilly' || b; "
+                + "ALTER TABLE t DROP COLUMN a, DROP COLUMN b;", sql);
+    }
+
+    /**
      * The remaining ALTER/DROP-producing structured types render representative
      * PostgreSQL SQL so token rules cannot be bypassed by using them.
      */

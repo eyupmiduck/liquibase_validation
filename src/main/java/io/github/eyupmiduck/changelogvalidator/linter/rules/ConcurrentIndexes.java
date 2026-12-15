@@ -2,6 +2,7 @@ package io.github.eyupmiduck.changelogvalidator.linter.rules;
 
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
 import io.github.eyupmiduck.changelogvalidator.linter.model.DoBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
@@ -44,7 +45,7 @@ final class ConcurrentIndexes {
             for (SqlStatement statement : unit.statements()) {
                 candidates.addAll(candidates(RuleSupport.nonTriviaWithin(unit.tokens(), statement), unit));
             }
-            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+            for (DoBodies.Body body : DoBodies.find(unit)) {
                 candidates.addAll(candidates(body.tokens().stream().filter(token -> !token.isTrivia()).toList(),
                         unit));
             }
@@ -65,8 +66,11 @@ final class ConcurrentIndexes {
             for (SqlStatement statement : unit.statements()) {
                 createdTables(RuleSupport.nonTriviaWithin(unit.tokens(), statement), tables);
             }
-            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
-                createdTables(body.tokens().stream().filter(token -> !token.isTrivia()).toList(), tables);
+            for (DoBodies.Body body : DoBodies.find(unit)) {
+                List<Token> bodyTokens = body.tokens().stream()
+                        .filter(token -> !token.isTrivia()).toList();
+                createdTables(bodyTokens, tables);
+                createdTables(RuleSupport.dynamicSqlTokens(bodyTokens), tables);
             }
         }
         return tables;
@@ -75,7 +79,7 @@ final class ConcurrentIndexes {
     private static void createdTables(List<Token> tokens, Set<String> tables) {
         for (int i = 0; i < tokens.size(); i++) {
             if (tokens.get(i).matchesKeyword("CREATE")) {
-                String table = RuleSupport.createdTableAt(tokens, i);
+                String table = RuleSupport.createdFreshTableAt(tokens, i);
                 if (table != null) {
                     tables.add(table);
                 }
@@ -121,7 +125,7 @@ final class ConcurrentIndexes {
         int depth = 0;
         for (int i = cursor + 1; i < end; i++) {
             Token token = tokens.get(i);
-            if (token.type() == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.PUNCTUATION) {
+            if (token.type() == TokenType.PUNCTUATION) {
                 if (token.text().equals("(")) {
                     depth++;
                 } else if (token.text().equals(")")) {
@@ -144,34 +148,76 @@ final class ConcurrentIndexes {
                     || TokenWords.at(tokens, clause + 1, "PRIMARY"))) {
                 clause++;
             }
+            int clauseEnd = constraintClauseEnd(tokens, clause, end);
             boolean unique = clause < end && TokenWords.at(tokens, clause, "UNIQUE");
             boolean primary = clause + 1 < end && TokenWords.at(tokens, clause, "PRIMARY")
                     && TokenWords.at(tokens, clause + 1, "KEY");
             if (!unique && !primary) {
+                boolean[] columnConstraint = topLevelUniqueOrPrimary(tokens, clause, clauseEnd);
+                unique = columnConstraint[0];
+                primary = columnConstraint[1];
+            }
+            if (!unique && !primary) {
+                i = clauseEnd - 1;
                 continue;
             }
-            int clauseEnd = constraintClauseEnd(tokens, clause, end);
             boolean usingIndex = false;
-            for (int j = clause; j + 1 < clauseEnd; j++) {
-                if (tokens.get(j).matchesKeyword("USING")
-                        && tokens.get(j + 1).matchesKeyword("INDEX")) {
+            int clauseDepth = 0;
+            for (int j = clause; j < clauseEnd; j++) {
+                Token current = tokens.get(j);
+                if (isPunctuation(current, "(")) {
+                    clauseDepth++;
+                } else if (isPunctuation(current, ")")) {
+                    if (clauseDepth > 0) {
+                        clauseDepth--;
+                    }
+                }
+                if (clauseDepth == 0 && current.matchesKeyword("USING")
+                        && j + 2 < clauseEnd
+                        && tokens.get(j + 1).matchesKeyword("INDEX")
+                        && RuleSupport.identifier(tokens.get(j + 2)) != null
+                        && !tokens.get(j + 2).matchesKeyword("TABLESPACE")) {
                     usingIndex = true;
                     break;
                 }
             }
             if (!usingIndex) {
-                result.add(new Candidate(unique ? Kind.ADD_UNIQUE : Kind.ADD_PRIMARY_KEY,
+                result.add(new Candidate(primary ? Kind.ADD_PRIMARY_KEY : Kind.ADD_UNIQUE,
                         table, unit, token));
             }
             i = clauseEnd - 1;
         }
     }
 
+    private static boolean[] topLevelUniqueOrPrimary(List<Token> tokens, int from, int end) {
+        boolean unique = false;
+        boolean primary = false;
+        int depth = 0;
+        for (int i = from; i < end; i++) {
+            Token token = tokens.get(i);
+            if (isPunctuation(token, "(")) {
+                depth++;
+            } else if (isPunctuation(token, ")")) {
+                if (depth > 0) {
+                    depth--;
+                }
+            } else if (depth == 0) {
+                if (token.matchesKeyword("UNIQUE")) {
+                    unique = true;
+                } else if (token.matchesKeyword("PRIMARY") && i + 1 < end
+                        && tokens.get(i + 1).matchesKeyword("KEY")) {
+                    primary = true;
+                }
+            }
+        }
+        return new boolean[]{unique, primary};
+    }
+
     private static int constraintClauseEnd(List<Token> tokens, int from, int end) {
         int depth = 0;
         for (int i = from; i < end; i++) {
             Token token = tokens.get(i);
-            if (token.type() == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.PUNCTUATION) {
+            if (token.type() == TokenType.PUNCTUATION) {
                 if (token.text().equals("(")) {
                     depth++;
                 } else if (token.text().equals(")")) {
@@ -193,7 +239,7 @@ final class ConcurrentIndexes {
         int depth = 0;
         for (int i = from; i < tokens.size(); i++) {
             Token token = tokens.get(i);
-            if (token.type() == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.PUNCTUATION) {
+            if (token.type() == TokenType.PUNCTUATION) {
                 if (token.text().equals("(")) {
                     depth++;
                 } else if (token.text().equals(")")) {
@@ -210,6 +256,10 @@ final class ConcurrentIndexes {
             }
         }
         return tokens.size();
+    }
+
+    private static boolean isPunctuation(Token token, String punctuation) {
+        return token.type() == TokenType.PUNCTUATION && punctuation.equals(token.text());
     }
 
     private static Candidate createIndex(List<Token> tokens, int start, SqlUnit unit) {

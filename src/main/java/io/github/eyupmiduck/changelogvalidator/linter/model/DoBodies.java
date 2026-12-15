@@ -1,7 +1,7 @@
 package io.github.eyupmiduck.changelogvalidator.linter.model;
 
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
-import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlStringLiterals;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
@@ -47,15 +47,35 @@ public final class DoBodies {
     public static List<Body> find(SqlUnit unit) {
         List<Token> nonTrivia = unit.tokens().stream().filter(token -> !token.isTrivia()).toList();
         List<Body> bodies = new ArrayList<>();
+        int from = 0;
         for (SqlStatement statement : unit.commands()) {
-            List<Token> tokens = TokenWords.within(nonTrivia, statement.startOffset(), statement.endOffset());
-            if (tokens.isEmpty() || !tokens.getFirst().matchesKeyword("DO")) {
+            while (from < nonTrivia.size()
+                    && nonTrivia.get(from).endOffset() <= statement.startOffset()) {
+                from++;
+            }
+            int to = from;
+            while (to < nonTrivia.size() && nonTrivia.get(to).endOffset() <= statement.endOffset()) {
+                to++;
+            }
+            bodies.addAll(bodiesInCommand(unit, nonTrivia.subList(from, to)));
+            from = to;
+        }
+        return List.copyOf(bodies);
+    }
+
+    private static List<Body> bodiesInCommand(SqlUnit unit, List<Token> tokens) {
+        List<Body> bodies = new ArrayList<>();
+        for (int i = 0; i < tokens.size(); i++) {
+            if (!tokens.get(i).matchesKeyword("DO")) {
                 continue;
             }
-            int cursor = 1;
+            if (i > 0 && !isPunctuation(tokens.get(i - 1), ";")) {
+                continue;
+            }
+            int cursor = i + 1;
             if (TokenWords.at(tokens, cursor, "LANGUAGE")) {
                 cursor++;
-                if (cursor < tokens.size() && isIdentifier(tokens.get(cursor))) {
+                if (cursor < tokens.size() && isLanguageName(tokens.get(cursor))) {
                     cursor++;
                 }
             }
@@ -63,36 +83,39 @@ public final class DoBodies {
                 continue;
             }
             Token bodyToken = tokens.get(cursor);
-            if (bodyToken.type() != TokenType.DOLLAR_STRING) {
+            if (!isBodyLiteral(bodyToken)) {
                 continue;
             }
             Body body = body(unit, bodyToken);
             if (body != null) {
                 bodies.add(body);
             }
+            i = cursor;
         }
-        return List.copyOf(bodies);
+        return bodies;
     }
 
-    private static boolean isIdentifier(Token token) {
-        return token.type() == TokenType.WORD || token.type() == TokenType.QUOTED_IDENTIFIER;
+    private static boolean isLanguageName(Token token) {
+        return token.type() == TokenType.WORD
+                || token.type() == TokenType.QUOTED_IDENTIFIER
+                || token.isStringLiteral();
+    }
+
+    private static boolean isBodyLiteral(Token token) {
+        return token.type() == TokenType.DOLLAR_STRING
+                || token.type() == TokenType.STRING
+                || token.type() == TokenType.E_STRING;
+    }
+
+    private static boolean isPunctuation(Token token, String punctuation) {
+        return token.type() == TokenType.PUNCTUATION && punctuation.equals(token.text());
     }
 
     private static Body body(SqlUnit unit, Token bodyToken) {
-        String text = bodyToken.text();
-        int secondDollar = text.indexOf('$', 1);
-        if (secondDollar < 0) {
+        List<Token> tokens = SqlStringLiterals.tokens(bodyToken);
+        if (tokens == null) {
             return null;
         }
-        int delimiterLength = secondDollar + 1;
-        if (text.length() < delimiterLength * 2) {
-            return null;
-        }
-        String content = text.substring(delimiterLength, text.length() - delimiterLength);
-        List<Token> tokens = SqlLexer.tokenize(content,
-                bodyToken.startOffset() + delimiterLength,
-                bodyToken.line(),
-                bodyToken.column() + delimiterLength);
         return new Body(unit, tokens);
     }
 

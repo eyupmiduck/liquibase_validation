@@ -61,15 +61,6 @@ public final class DynamicSqlRule implements Rule {
         this.allowedRoutines = Set.copyOf(allowedRoutines);
     }
 
-    /**
-     * Returns the one-based line and column of {@code offset} in the unit's SQL.
-     * The walk uses the lexer's own rules: a bare CR is a line break, a CRLF is
-     * one break, and a surrogate pair counts as one column.
-     */
-    private static boolean word(List<Token> tokens, int index, String keyword) {
-        return index >= 0 && index < tokens.size() && tokens.get(index).matchesKeyword(keyword);
-    }
-
     @Override
     public String id() {
         return ID;

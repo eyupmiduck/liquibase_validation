@@ -822,6 +822,26 @@ class ChangelogModelTest {
                 () -> new ChangeSet("id", "a", null, true, false, null, null, null, List.of(), false, List.of()));
     }
 
+    /**
+     * Predefined XML entities in inline SQL are expanded into the SQL text
+     * rather than dropped by the direct-text reader.
+     */
+    @Test
+    void expandsPredefinedXmlEntitiesInInlineSql() throws IOException {
+        Path dir = Files.createDirectories(changelogRoot.resolve("entities-root"));
+        Path entityMaster = dir.resolve("master.xml");
+        Files.writeString(entityMaster, ChangelogTestSupport.changelog("""
+                <changeSet id="001-entities" author="a">
+                    <sql>SELECT 1 WHERE 1 &lt; 2 AND 'a' = 'b&amp;c' AND 3 &gt; 2 AND 4 &quot;x&quot; AND 5 &apos;y&apos;;</sql>
+                </changeSet>
+                """));
+
+        ChangeSet changeSet = ChangelogModel.changesets(dir, entityMaster).getFirst();
+
+        assertEquals("SELECT 1 WHERE 1 < 2 AND 'a' = 'b&c' AND 3 > 2 AND 4 \"x\" AND 5 'y';",
+                changeSet.sqlSources().getFirst().text());
+    }
+
     private void write(String relativePath, String content) throws IOException {
         Path file = changelogRoot.resolve(relativePath);
         Files.createDirectories(file.getParent());

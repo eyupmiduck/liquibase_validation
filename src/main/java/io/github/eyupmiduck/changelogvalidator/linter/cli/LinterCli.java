@@ -113,8 +113,10 @@ public final class LinterCli {
             if (options.listRules()) {
                 return listRules(config, options.reporter(), out, err);
             }
-            warnIneffectiveIncludes(config, err);
             boolean ignoreFailures = options.ignoreFailures() || config.failOn() == null;
+            if (!ignoreFailures) {
+                warnIneffectiveIncludes(config, err);
+            }
             ChangelogProject project = ChangelogModel.project(options.changelogRoot(), options.master());
             if (project.changesets().isEmpty()) {
                 err.println("error: no changesets found in " + options.master());
@@ -146,8 +148,8 @@ public final class LinterCli {
             return;
         }
         Map<String, Severity> defaults = new HashMap<>();
-        for (Rule rule : Rules.all(config)) {
-            defaults.put(rule.id(), rule.defaultSeverity());
+        for (RuleCatalog.Entry entry : RuleCatalog.entries(config)) {
+            defaults.put(entry.id(), entry.severity());
         }
         for (String id : config.include()) {
             Severity severity = config.severityFor(id, defaults.get(id));

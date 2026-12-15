@@ -91,8 +91,12 @@ class ReleaseWorkflowPolicyTest {
         Map<String, Object> jobs = map(loadPublish().get("jobs"), "jobs");
         String scripts = runScripts(map(jobs.get("verify"), "jobs.verify"), "jobs.verify");
 
-        assertTrue(scripts.contains("check-runs"), "release verify does not query commit checks");
-        assertTrue(scripts.contains("name == \"build\""), "release verify does not require the build check");
+        assertTrue(scripts.contains("actions/workflows/build.yml/runs"),
+                "release verify does not query the Build workflow runs");
+        assertTrue(scripts.contains("--paginate"), "release verify does not paginate workflow runs");
+        assertTrue(scripts.contains("--slurp"), "release verify does not concatenate workflow run pages");
+        assertTrue(scripts.contains(".event == \"push\""), "release verify does not require a push run");
+        assertTrue(scripts.contains(".head_branch == \"main\""), "release verify does not require a main run");
         assertTrue(scripts.contains("conclusion == \"success\""), "release verify does not require a green result");
     }
 
@@ -125,6 +129,51 @@ class ReleaseWorkflowPolicyTest {
         assertFalse(verifyScripts.contains(" deploy "), "verify job must not run deploy");
         assertTrue(deployScripts.contains(" deploy "), "deploy job does not run the Maven deploy goal");
         assertTrue(deployScripts.contains("-DskipTests"), "deploy job reruns tests with the write token");
+        assertTrue(deployScripts.contains("-Dexec.skip=true"), "deploy job must skip the verify-phase exec gate");
+        assertTrue(deployScripts.contains("-Dmdep.skip=true"), "deploy job must skip baseline resolution");
+        assertTrue(deployScripts.contains("-Djapicmp.skip=true"), "deploy job must skip the API gate");
+    }
+
+    /**
+     * Build tests only get packages:read in the test job, and untrusted fork or
+     * Dependabot pull_request runs skip the GitHub Packages baseline/API gate.
+     */
+    @Test
+    void buildWorkflowScopesPackageAccessAndSkipsUntrustedPrApiGate() throws IOException {
+        Map<String, Object> workflow = map(
+                YamlDocuments.safe().load(Files.readString(Path.of(".github/workflows/build.yml"))),
+                "build workflow");
+        Map<String, Object> topPermissions = map(workflow.get("permissions"), "build permissions");
+        assertEquals(Map.of("contents", "read"), topPermissions,
+                "only contents:read may be granted at build workflow scope");
+        Map<String, Object> jobs = map(workflow.get("jobs"), "build jobs");
+        Map<String, Object> test = map(jobs.get("test"), "build jobs.test");
+        Map<String, Object> testPermissions = map(test.get("permissions"), "build test permissions");
+        assertEquals("read", testPermissions.get("contents"));
+        assertEquals("read", testPermissions.get("packages"));
+        String scripts = runScripts(test, "build jobs.test");
+        assertTrue(scripts.contains("-Ddisable-github-packages"), "untrusted PRs do not disable Packages");
+        assertTrue(scripts.contains("-Dmdep.skip=true"), "untrusted PRs do not skip baseline copy");
+        assertTrue(scripts.contains("-Djapicmp.skip=true"), "untrusted PRs do not skip the API gate");
+    }
+
+    /**
+     * Release checkouts are pinned to the event commit rather than the mutable
+     * tag ref, so a moved tag cannot publish an unverified commit.
+     */
+    @Test
+    void releaseCheckoutsPinTheEventCommit() throws IOException {
+        Map<String, Object> jobs = map(loadPublish().get("jobs"), "jobs");
+        for (String name : List.of("verify", "deploy")) {
+            boolean pinned = false;
+            for (Map<String, Object> step : steps(map(jobs.get(name), "jobs." + name), "jobs." + name)) {
+                if ("actions/checkout@v7.0.1".equals(step.get("uses"))) {
+                    Map<String, Object> with = map(step.get("with"), name + " checkout with");
+                    pinned = "${{ github.sha }}".equals(with.get("ref"));
+                }
+            }
+            assertTrue(pinned, name + " checkout does not pin ref to github.sha");
+        }
     }
 
     /**

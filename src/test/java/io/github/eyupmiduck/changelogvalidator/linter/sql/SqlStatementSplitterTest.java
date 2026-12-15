@@ -152,6 +152,48 @@ class SqlStatementSplitterTest {
     }
 
     /**
+     * A CASE expression inside BEGIN ATOMIC ends at its own END, not at the end
+     * of the routine body, so the body remains one statement.
+     */
+    @Test
+    void keepsCaseExpressionsInsideBeginAtomicAsOneStatement() {
+        String sql = "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC"
+                + " SELECT CASE WHEN true THEN 1 ELSE 2 END; SELECT 3; END;";
+
+        List<SqlStatement> statements = SqlStatementSplitter.split(sql);
+
+        assertEquals(1, statements.size());
+        assertTrue(statements.getFirst().text().contains("SELECT 3"));
+    }
+
+    /**
+     * An explicit end delimiter replaces the implicit BEGIN ... END suppression;
+     * semicolons inside a BEGIN ATOMIC body split when the caller asks for an
+     * explicit semicolon delimiter.
+     */
+    @Test
+    void explicitSemicolonDelimiterDisablesBeginEndSuppression() {
+        String sql = "CREATE FUNCTION f() RETURNS int LANGUAGE sql"
+                + " BEGIN ATOMIC SELECT 1; SELECT 2; END;";
+
+        assertEquals(3, SqlStatementSplitter.split(sql, true, ";", true).size());
+        assertEquals(1, SqlStatementSplitter.split(sql, true, null, true).size());
+    }
+
+    /**
+     * Transaction-control BEGIN forms are not an opening BEGIN ... END block;
+     * a punctuation or EOF after BEGIN is an exception too.
+     */
+    @Test
+    void doesNotTreatTransactionBeginFormsAsBlockOpeners() {
+        assertEquals(1, SqlStatementSplitter.split("BEGIN;").size());
+        assertEquals(1, SqlStatementSplitter.split("BEGIN WORK;").size());
+        assertEquals(1, SqlStatementSplitter.split("BEGIN").size());
+        assertEquals(2, SqlStatementSplitter.split("BEGIN; SELECT 1;").size());
+        assertEquals(2, SqlStatementSplitter.split("BEGIN WORK; SELECT 1;").size());
+    }
+
+    /**
      * An explicit delimiter replaces the default. A word delimiter is honoured
      * only at the end of its line, matching Liquibase.
      */

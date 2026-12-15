@@ -4,9 +4,10 @@
         xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
         xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
                             https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
-    <!-- The final DROP SCHEMA ... CASCADE hides the no-op rollback of 003, so
-         only a step-wise rollback comparison can detect the missing constraint
-         rollback. -->
+    <!-- 002 and 003 have no-op rollbacks; the final DROP SCHEMA ... CASCADE
+         removes the table and constraint, hiding both no-ops from an end-state
+         comparison. Only a step-wise rollback comparison detects the missing
+         003 constraint rollback. -->
     <changeSet id="001-create-schema" author="lee.horner" dbms="postgresql">
         <sql>CREATE SCHEMA stepwise_app;</sql>
         <rollback>
@@ -20,7 +21,7 @@
                  id integer
              );</sql>
         <rollback>
-            <sql>DROP TABLE stepwise_app.items;</sql>
+            <sql>SELECT 1;</sql>
         </rollback>
     </changeSet>
 

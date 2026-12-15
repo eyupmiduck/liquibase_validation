@@ -24,11 +24,15 @@ updates:
       # Explicit allow-list of test libraries. Do not add build plugins,
       # org.jacoco/org.pitest tooling, or the runtime snakeyaml dependency here:
       # anything outside this group produces an individual PR and is never
-      # auto-merged. Maven dependency names are groupId:artifactId.
+      # auto-merged. The JaCoCo reader artifacts (org.jacoco.core/report) are
+      # test-scoped but are results-inspection tooling, so they stay out of this
+      # group and on manual review too. Maven dependency names are
+      # groupId:artifactId.
       maven-test-libraries:
         patterns:
           - "org.junit:*"
           - "org.junit.jupiter:*"
+          - "org.junit.platform:*"
           - "com.networknt:json-schema-validator"
           - "tools.jackson:*"
           - "tools.jackson.core:*"

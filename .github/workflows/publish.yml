@@ -25,14 +25,15 @@ jobs:
     permissions:
       contents: read
       packages: read
-      checks: read
+      actions: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
-          # Full history so origin/main is available for the ancestry check,
-          # and no credentials left behind for build steps to read.
+          # Check out the exact event commit, not the mutable tag ref, and keep
+          # full history so origin/main is available for the ancestry check.
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -53,9 +54,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          green="$(gh api \
-            "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=build&per_page=100" \
-            --jq '[.check_runs[] | select(.name == "build" and .status == "completed" and .conclusion == "success")] | length')"
+          green="$(gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${GITHUB_SHA}&event=push&branch=main&per_page=100" \
+            | jq --arg sha "${GITHUB_SHA}" \
+              '[.[].workflow_runs[] | select(.head_sha == $sha and .event == "push" and .head_branch == "main" and .status == "completed" and .conclusion == "success")] | length')"
           if [ "${green}" -eq 0 ]; then
             echo "::error::the required Build check has not passed for ${GITHUB_SHA}; wait for CI before tagging" >&2
             exit 1
@@ -112,6 +114,7 @@ jobs:
         with:
           name: sbom
           path: target/bom.json
+          if-no-files-found: error
           retention-days: 90
 
   deploy:
@@ -131,9 +134,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
-          # Nothing in this job pushes commits; do not leave the packages-write
-          # token in .git/config for the build steps to read.
+          # Publish the commit that passed verification, never a tag ref that
+          # may have been moved while waiting for environment approval.
+          ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Verify checkout matches the verified commit
+        run: test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
 
       - name: Set up Java 25
         uses: actions/setup-java@v6.3.0
@@ -149,5 +156,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         # The full verify phase already passed in the token-free verify job;
         # skip test execution here, but compile tests so the tests jar is built.
+        # Skip the verify-phase coverage/API gates already run by verify.
         # -Psbom attaches the CycloneDX SBOM to the deployed artifacts.
-        run: ./mvnw --batch-mode --no-transfer-progress deploy -DskipTests -Djacoco.skip=true -Psbom
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress deploy
+          -DskipTests -Djacoco.skip=true -Dexec.skip=true -Dmdep.skip=true -Djapicmp.skip=true -Psbom

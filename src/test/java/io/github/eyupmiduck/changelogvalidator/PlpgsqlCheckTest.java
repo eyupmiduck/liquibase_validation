@@ -79,6 +79,21 @@ class PlpgsqlCheckTest {
                         RETURN missing_column + 1;
                     END;
                     $$""");
+            statement.execute("""
+                    CREATE FUNCTION checked.pragma_uppercase() RETURNS integer LANGUAGE plpgsql AS $$
+                    BEGIN
+                        PERFORM PLPGSQL_CHECK_PRAGMA('disable:check');
+                        RETURN missing_column + 1;
+                    END;
+                    $$""");
+            statement.execute("""
+                    CREATE FUNCTION checked.pragma_in_comment_or_string() RETURNS integer LANGUAGE plpgsql AS $$
+                    BEGIN
+                        -- plpgsql_check_pragma('disable:check') mentioned in a comment
+                        RAISE NOTICE '%', 'plpgsql_check_pragma in a string';
+                        RETURN 1;
+                    END;
+                    $$""");
             // A non-PL/pgSQL function must be skipped, not checked.
             statement.execute("CREATE FUNCTION checked.sql_language() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$");
             statement.execute("""
@@ -268,6 +283,12 @@ class PlpgsqlCheckTest {
         assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("pragma_suppressed")
                         && finding.message().contains("plpgsql_check_pragma")),
                 () -> "the pragma usage should be reported; got: " + findings);
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("pragma_uppercase")
+                        && finding.message().contains("plpgsql_check_pragma")),
+                () -> "an uppercase pragma call should be reported; got: " + findings);
+        assertTrue(findings.stream().noneMatch(finding -> finding.function().equals("pragma_in_comment_or_string")
+                        && finding.message().contains("plpgsql_check_pragma")),
+                () -> "a mention in a comment or string must not be reported as a pragma call; got: " + findings);
     }
 
     /**
@@ -306,6 +327,9 @@ class PlpgsqlCheckTest {
                 List.of(new PlpgsqlCheck.AllowedFinding("checked", "warned", null, null, null),
                         new PlpgsqlCheck.AllowedFinding("checked", "incomment_suppressed", null, null, null),
                         new PlpgsqlCheck.AllowedFinding("checked", "pragma_suppressed", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "pragma_uppercase", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "pragma_in_comment_or_string",
+                                null, null, null),
                         new PlpgsqlCheck.AllowedFinding("checked", "broken_procedure", null, null, null),
                         new PlpgsqlCheck.AllowedFinding("checked", "trigger_warned", null, null, null),
                         new PlpgsqlCheck.AllowedFinding("checked", "trigger_unattached", null, null, null),

@@ -186,8 +186,12 @@ public final class XmlDocuments {
             String name = qName == null || qName.isEmpty() ? localName : qName;
             int line = locator.getLineNumber();
             int column = locator.getColumnNumber();
+            if (line < 1 || column < 1) {
+                throw new SAXException("the SAX parser did not report a one-based start position for <"
+                        + name + ">");
+            }
             tags.computeIfAbsent(name, ignored -> new ArrayDeque<>())
-                    .add(new StartTag(line < 1 ? 1 : line, column < 1 ? 1 : column));
+                    .add(new StartTag(line, column));
         }
 
         private Map<String, Deque<StartTag>> tags() {

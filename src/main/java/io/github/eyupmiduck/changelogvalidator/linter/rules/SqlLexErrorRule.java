@@ -9,8 +9,10 @@ import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.model.DoBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.model.RoutineBodies;
 
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Reports SQL the lexer could not classify, such as an unterminated string,
@@ -31,11 +33,46 @@ public final class SqlLexErrorRule implements Rule {
     public static final String ID = "sql-lex-error";
 
     private static String preview(String text) {
-        String singleLine = text.replace("\r", "\\r").replace("\n", "\\n");
-        return singleLine.length() <= 60 ? singleLine : singleLine.substring(0, 57) + "...";
+        Render full = render(text, 60);
+        if (full.consumedAll()) {
+            return full.text();
+        }
+        return render(text, 57).text() + "...";
     }
 
-    private void collectToken(Token token, SqlUnit unit, List<Violation> violations) {
+    private static Render render(String text, int maxLength) {
+        StringBuilder out = new StringBuilder();
+        int index = 0;
+        while (index < text.length()) {
+            int codePoint = text.codePointAt(index);
+            String piece = escape(codePoint);
+            if (out.length() + piece.length() > maxLength) {
+                return new Render(out.toString(), false);
+            }
+            out.append(piece);
+            index += Character.charCount(codePoint);
+        }
+        return new Render(out.toString(), true);
+    }
+
+    private static String escape(int codePoint) {
+        return switch (codePoint) {
+            case '\r' -> "\\r";
+            case '\n' -> "\\n";
+            case '\t' -> "\\t";
+            default -> {
+                if (Character.isISOControl(codePoint)) {
+                    yield String.format(Locale.ROOT, codePoint <= 0xFFFF ? "\\u%04x" : "\\U%08x",
+                            codePoint);
+                }
+                yield Character.isBmpCodePoint(codePoint)
+                        ? String.valueOf((char) codePoint)
+                        : new String(Character.toChars(codePoint));
+            }
+        };
+    }
+
+    private void collectToken(Token token, SqlUnit unit, Set<Violation> violations) {
         if (token.type() != TokenType.ERROR) {
             return;
         }
@@ -62,13 +99,13 @@ public final class SqlLexErrorRule implements Rule {
         if (!RuleSupport.appliesToPostgres(context.changeSet())) {
             return List.of();
         }
-        List<Violation> violations = new ArrayList<>();
+        Set<Violation> violations = new LinkedHashSet<>();
         collect(context.forward(), violations);
         collect(context.rollback(), violations);
         return List.copyOf(violations);
     }
 
-    private void collect(List<SqlUnit> units, List<Violation> violations) {
+    private void collect(List<SqlUnit> units, Set<Violation> violations) {
         for (SqlUnit unit : units) {
             if (!RuleSupport.appliesToPostgres(unit)) {
                 continue;
@@ -76,7 +113,7 @@ public final class SqlLexErrorRule implements Rule {
             for (Token token : unit.tokens()) {
                 collectToken(token, unit, violations);
             }
-            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+            for (DoBodies.Body body : DoBodies.find(unit)) {
                 for (Token token : body.tokens()) {
                     collectToken(token, unit, violations);
                 }
@@ -90,6 +127,9 @@ public final class SqlLexErrorRule implements Rule {
                 }
             }
         }
+    }
+
+    private record Render(String text, boolean consumedAll) {
     }
 
     @Override

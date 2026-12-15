@@ -6,6 +6,7 @@ import io.github.eyupmiduck.changelogvalidator.XmlDocuments;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlNormalizer;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.EntityReference;
 import org.w3c.dom.NodeList;
 import org.w3c.dom.Text;
 
@@ -120,6 +121,7 @@ public final class ChangelogModel {
         Map<String, String> locals = new LinkedHashMap<>(inheritedLocals);
         FileBuilder file = new FileBuilder(normalized, snapshot(globals, inheritedLocals));
         accumulator.files.add(file);
+        FileBuilder previous = accumulator.current;
         accumulator.current = file;
         try {
             if (ChangelogIncludes.isSqlFile(normalized)) {
@@ -141,6 +143,7 @@ public final class ChangelogModel {
             }
         } finally {
             file.properties = snapshot(globals, locals);
+            accumulator.current = previous;
             active.remove(normalized);
         }
     }
@@ -806,8 +809,8 @@ public final class ChangelogModel {
             return null;
         }
         return "ALTER TABLE " + table + " ADD COLUMN " + finalColumn + " " + finalType + "; "
-                + "UPDATE " + table + " SET " + finalColumn + " = " + column1 + " || '"
-                + change.getAttribute("joinString") + "' || " + column2 + "; "
+                + "UPDATE " + table + " SET " + finalColumn + " = " + column1 + " || "
+                + sqlString(change.getAttribute("joinString")) + " || " + column2 + "; "
                 + "ALTER TABLE " + table + " DROP COLUMN " + column1 + ", DROP COLUMN " + column2 + ";";
     }
 
@@ -1111,9 +1114,11 @@ public final class ChangelogModel {
     }
 
     /**
-     * Returns only the direct text and CDATA children of {@code element}, so a
-     * {@code <comment>} child (which Liquibase stores separately) is not
-     * concatenated into the SQL.
+     * Returns only the direct text, CDATA and entity-reference children of
+     * {@code element}, so a {@code <comment>} child (which Liquibase stores
+     * separately) is not concatenated into the SQL. The XML parser expands
+     * entity references lazily, so the predefined entities appear as
+     * {@code EntityReference} nodes rather than text.
      */
     private static String directText(Element element) {
         StringBuilder text = new StringBuilder();
@@ -1121,6 +1126,8 @@ public final class ChangelogModel {
         for (int i = 0; i < children.getLength(); i++) {
             if (children.item(i) instanceof Text node) {
                 text.append(node.getData());
+            } else if (children.item(i) instanceof EntityReference entity) {
+                text.append(entity.getTextContent());
             }
         }
         return text.toString();

@@ -1,6 +1,7 @@
 package io.github.eyupmiduck.changelogvalidator.linter.rules;
 
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlStringLiterals;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
@@ -281,9 +282,7 @@ final class RuleSupport {
         int name = table + 1;
         if (TokenWords.at(tokens, name, "IF") && TokenWords.at(tokens, name + 1, "NOT")
                 && TokenWords.at(tokens, name + 2, "EXISTS")) {
-            // IF NOT EXISTS may be a no-op on an existing table, so it is not
-            // proof that the table is fresh for lock-safety exemptions.
-            return -1;
+            name += 3;
         }
         return name;
     }
@@ -299,6 +298,78 @@ final class RuleSupport {
     static String createdTableAt(List<Token> tokens, int create) {
         int name = createdTableNameIndex(tokens, create);
         return name < 0 ? null : qualifiedName(tokens, name);
+    }
+
+    /**
+     * Returns the normalized table name created by a statement that is
+     * guaranteed to create a fresh table, excluding {@code IF NOT EXISTS}
+     * because it may be a no-op on an existing table. Lock-safety exemptions use
+     * this freshness test, while name-based dependency rules use
+     * {@link #createdTableAt}.
+     *
+     * @param tokens the statement's tokens
+     * @param create the index of the {@code CREATE} keyword
+     * @return the normalized fresh table name, or null
+     */
+    static String createdFreshTableAt(List<Token> tokens, int create) {
+        int table = create + 1;
+        while (table < tokens.size() && isCreateModifier(tokens.get(table))) {
+            table++;
+        }
+        if (!TokenWords.at(tokens, table, "TABLE")) {
+            return null;
+        }
+        int name = table + 1;
+        if (TokenWords.at(tokens, name, "IF") && TokenWords.at(tokens, name + 1, "NOT")
+                && TokenWords.at(tokens, name + 2, "EXISTS")) {
+            return null;
+        }
+        return qualifiedName(tokens, name);
+    }
+
+    /**
+     * Returns tokens decoded from string literals that appear in an
+     * {@code EXECUTE} statement, so rules can inspect simple dynamic SQL in a
+     * routine or DO body. Literals outside an {@code EXECUTE} are ignored.
+     *
+     * @param tokens the body tokens, in order
+     * @return the decoded non-trivia tokens, in order
+     */
+    static List<Token> dynamicSqlTokens(List<Token> tokens) {
+        List<Token> decoded = new ArrayList<>();
+        boolean inExecute = false;
+        int parenDepth = 0;
+        for (Token token : tokens) {
+            if (token.isTrivia()) {
+                continue;
+            }
+            if (inExecute && isPunctuation(token, ";") && parenDepth == 0) {
+                inExecute = false;
+            }
+            if (!inExecute && token.matchesKeyword("EXECUTE")) {
+                inExecute = true;
+            }
+            if (inExecute && token.isStringLiteral()) {
+                List<Token> literalTokens = SqlStringLiterals.tokens(token);
+                if (literalTokens != null) {
+                    for (Token literalToken : literalTokens) {
+                        if (!literalToken.isTrivia()) {
+                            decoded.add(literalToken);
+                        }
+                    }
+                }
+            }
+            if (isPunctuation(token, "(")) {
+                parenDepth++;
+            } else if (isPunctuation(token, ")") && parenDepth > 0) {
+                parenDepth--;
+            }
+        }
+        return List.copyOf(decoded);
+    }
+
+    static boolean isPunctuation(Token token, String punctuation) {
+        return token.type() == TokenType.PUNCTUATION && punctuation.equals(token.text());
     }
 
     /**

@@ -53,6 +53,7 @@ class TransactionForbiddenClassifierTest {
                 Arguments.of("VACUUM FULL t;", Family.VACUUM),
                 Arguments.of("CLUSTER;", Family.CLUSTER),
                 Arguments.of("CLUSTER (VERBOSE);", Family.CLUSTER),
+                Arguments.of("CLUSTER VERBOSE;", Family.CLUSTER),
                 Arguments.of("ALTER DATABASE postgres SET TABLESPACE fast;",
                         Family.ALTER_DATABASE_SET_TABLESPACE),
                 Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub;",
@@ -102,14 +103,22 @@ class TransactionForbiddenClassifierTest {
                 Arguments.of("SELECT 'CREATE INDEX CONCURRENTLY';"),
                 Arguments.of("SELECT 'DROP DATABASE d';"),
                 Arguments.of("CLUSTER table_name;"),
+                Arguments.of("CLUSTER VERBOSE table_name;"),
+                Arguments.of("CLUSTER \"verbose\";"),
                 Arguments.of("CLUSTER table_name USING table_name_pkey;"),
                 Arguments.of("ALTER DATABASE postgres SET search_path TO public;"),
+                Arguments.of("ALTER DATABASE postgres SET (TABLESPACE) = 'x';"),
                 Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
                         + " WITH (create_slot = false);"),
                 Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
                         + " WITH (connect = false);"),
                 Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
                         + " WITH (slot_name = NONE);"),
+                Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
+                        + " WITH (create_slot = 'false');"),
+                Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
+                        + " WITH (slot_name = 'none');"),
+                Arguments.of("ALTER SUBSCRIPTION sub SET PUBLICATION pub WITH (refresh = 'false');"),
                 Arguments.of("ALTER SUBSCRIPTION sub SET PUBLICATION pub WITH (refresh = false);"),
                 Arguments.of("ALTER SUBSCRIPTION sub ADD PUBLICATION pub WITH (refresh = off);"),
                 Arguments.of("ALTER SUBSCRIPTION sub DROP PUBLICATION pub WITH (refresh = 0);"),
@@ -243,6 +252,49 @@ class TransactionForbiddenClassifierTest {
                 SqlLexer.tokenize("CALL other.proc();"), 17, patterns).isEmpty());
         assertTrue(TransactionForbiddenClassifier.familyOf(
                 SqlLexer.tokenize("CALL ddl_utils.ensure_schema('app');"), 17).isEmpty());
+    }
+
+    /**
+     * The slotless state can be carried across separate classify calls, and a
+     * later ALTER that attaches a slot invalidates it so DROP is forbidden.
+     */
+    @Test
+    void carriesAndInvalidatesSlotlessSubscriptionState() {
+        TransactionForbiddenClassifier.State state = new TransactionForbiddenClassifier.State();
+        String create = "CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
+                + " WITH (create_slot = 'false');";
+        assertTrue(TransactionForbiddenClassifier.classify(SqlLexer.tokenize(create),
+                SqlStatementSplitter.split(create), 17, java.util.Set.of(), state).isEmpty());
+        String drop = "DROP SUBSCRIPTION sub;";
+        assertTrue(TransactionForbiddenClassifier.classify(SqlLexer.tokenize(drop),
+                SqlStatementSplitter.split(drop), 17, java.util.Set.of(), state).isEmpty());
+
+        String reattached = "ALTER SUBSCRIPTION sub SET (slot_name = NONE);"
+                + " ALTER SUBSCRIPTION sub SET (slot_name = 'my_slot');"
+                + " DROP SUBSCRIPTION sub;";
+        List<Family> families = TransactionForbiddenClassifier.classify(SqlLexer.tokenize(reattached),
+                        SqlStatementSplitter.split(reattached), 17, java.util.Set.of(), new TransactionForbiddenClassifier.State())
+                .stream().map(Classification::family).toList();
+        assertEquals(List.of(Family.DROP_SUBSCRIPTION), families);
+    }
+
+    /**
+     * Committing CALL patterns preserve quoted identifier case while folding
+     * unquoted identifiers.
+     */
+    @Test
+    void preservesQuotedIdentifierCaseInCommittingCallPatterns() {
+        java.util.Set<String> pattern = java.util.Set.of("ddl_utils.ensure_*");
+        assertTrue(TransactionForbiddenClassifier.familyOf(
+                SqlLexer.tokenize("CALL \"Ddl_Utils\".\"Ensure_Schema\"();"), 17, pattern).isEmpty());
+        assertTrue(TransactionForbiddenClassifier.familyOf(
+                SqlLexer.tokenize("CALL DDL_Utils.Ensure_Schema('x');"), 17, pattern).isPresent());
+
+        java.util.Set<String> quotedPattern = java.util.Set.of("\"Ddl_Utils\".\"Ensure_*\"");
+        assertTrue(TransactionForbiddenClassifier.familyOf(
+                SqlLexer.tokenize("CALL \"Ddl_Utils\".\"Ensure_Schema\"();"), 17, quotedPattern).isPresent());
+        assertTrue(TransactionForbiddenClassifier.familyOf(
+                SqlLexer.tokenize("CALL \"ddl_utils\".\"Ensure_Schema\"();"), 17, quotedPattern).isEmpty());
     }
 
     /**

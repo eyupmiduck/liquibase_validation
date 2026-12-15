@@ -2,8 +2,10 @@ package io.github.eyupmiduck.changelogvalidator.linter.model;
 
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlStringLiterals;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
+import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 
 import java.util.*;
 
@@ -58,12 +60,28 @@ public final class RoutineBodies {
 
     private static List<Body> find(SqlUnit unit) {
         List<Token> tokens = unit.tokens().stream().filter(token -> !token.isTrivia()).toList();
+        // A routine-body source is not split by Liquibase, so its statement list
+        // is the whole body. For ordinary SQL, the derived commands are the
+        // individual statements a token-level rule must not cross.
+        List<SqlStatement> commands = unit.source().kind() == SqlSource.Kind.ROUTINE_BODY
+                ? unit.statements() : unit.commands();
         List<Body> bodies = new ArrayList<>();
         boolean declaration = false;
+        int commandCursor = 0;
         for (int i = 0; i < tokens.size(); i++) {
             if (!tokens.get(i).matchesKeyword("CREATE")) {
                 continue;
             }
+            while (commandCursor < commands.size()
+                    && commands.get(commandCursor).endOffset() <= tokens.get(i).startOffset()) {
+                commandCursor++;
+            }
+            SqlStatement command = commandCursor < commands.size()
+                    && commands.get(commandCursor).startOffset() <= tokens.get(i).startOffset()
+                    && tokens.get(i).endOffset() <= commands.get(commandCursor).endOffset()
+                    ? commands.get(commandCursor) : null;
+            int commandLimit = limit(tokens, i, command == null
+                    ? Integer.MAX_VALUE : command.endOffset());
             int cursor = i + 1;
             if (word(tokens, cursor, "OR") && word(tokens, cursor + 1, "REPLACE")) {
                 cursor += 2;
@@ -74,28 +92,28 @@ public final class RoutineBodies {
                 continue;
             }
             String name = qualifiedName(tokens, cursor + 1);
-            int open = indexOfPunctuation(tokens, "(", cursor + 1);
+            int open = indexOfPunctuation(tokens, "(", cursor + 1, commandLimit);
             if (open < 0) {
                 continue;
             }
-            int close = matchingParen(tokens, open);
+            int close = matchingParen(tokens, open, commandLimit);
             if (close < 0) {
                 continue;
             }
             List<Parameter> parameters = new ArrayList<>(parameters(tokens, open, close));
             int bodySearchStart = close + 1;
             if (word(tokens, bodySearchStart, "RETURNS") && word(tokens, bodySearchStart + 1, "TABLE")
-                    && bodySearchStart + 2 < tokens.size()
+                    && bodySearchStart + 2 < commandLimit
                     && isPunctuation(tokens.get(bodySearchStart + 2), "(")) {
                 int tableOpen = bodySearchStart + 2;
-                int tableClose = matchingParen(tokens, tableOpen);
+                int tableClose = matchingParen(tokens, tableOpen, commandLimit);
                 if (tableClose < 0) {
                     continue;
                 }
                 parameters.addAll(tableParameters(tokens, tableOpen, tableClose));
                 bodySearchStart = tableClose + 1;
             }
-            ParsedBody parsed = parseBody(unit, tokens, bodySearchStart, name, kind,
+            ParsedBody parsed = parseBody(unit, tokens, bodySearchStart, commandLimit, name, kind,
                     List.copyOf(parameters));
             if (parsed != null) {
                 declaration = true;
@@ -109,10 +127,23 @@ public final class RoutineBodies {
         return List.copyOf(bodies);
     }
 
-    private static ParsedBody parseBody(SqlUnit unit, List<Token> tokens, int from,
+    private static int limit(List<Token> tokens, int from, int endOffset) {
+        if (endOffset == Integer.MAX_VALUE) {
+            return tokens.size();
+        }
+        for (int i = from; i < tokens.size(); i++) {
+            if (tokens.get(i).startOffset() >= endOffset) {
+                return i;
+            }
+        }
+        return tokens.size();
+    }
+
+    private static ParsedBody parseBody(SqlUnit unit, List<Token> tokens, int from, int limit,
                                         String name, Kind kind, List<Parameter> parameters) {
-        for (int i = from; i + 1 < tokens.size(); i++) {
-            if (tokens.get(i).matchesKeyword("AS")) {
+        for (int i = from; i < limit; i++) {
+            Token token = tokens.get(i);
+            if (token.matchesKeyword("AS") && i + 1 < limit) {
                 Token bodyToken = tokens.get(i + 1);
                 if (bodyToken.type() == TokenType.DOLLAR_STRING
                         || bodyToken.type() == TokenType.STRING
@@ -122,46 +153,55 @@ public final class RoutineBodies {
                         return new ParsedBody(body, i + 2);
                     }
                 }
-            }
-        }
-        for (int i = from; i + 1 < tokens.size(); i++) {
-            if (word(tokens, i, "BEGIN") && word(tokens, i + 1, "ATOMIC")) {
-                int end = matchingAtomicEnd(tokens, i);
+            } else if (token.matchesKeyword("BEGIN") && i + 1 < limit
+                    && tokens.get(i + 1).matchesKeyword("ATOMIC")) {
+                int end = matchingAtomicEnd(tokens, i, limit);
                 if (end >= 0) {
-                    List<Token> bodyTokens = slice(unit.tokens(), tokens.get(i).startOffset(),
-                            tokens.get(end).endOffset());
+                    List<Token> bodyTokens = relex(unit, tokens.get(i), tokens.get(end));
                     return new ParsedBody(new Body(unit, name, kind, parameters, bodyTokens), end + 1);
                 }
-            }
-        }
-        for (int i = from; i < tokens.size(); i++) {
-            if (tokens.get(i).matchesKeyword("RETURN")) {
-                int end = returnEnd(tokens, i);
+            } else if (token.matchesKeyword("RETURN")) {
+                int end = returnEnd(tokens, i, limit);
                 Token last = tokens.get(end - 1);
-                List<Token> bodyTokens = slice(unit.tokens(), tokens.get(i).startOffset(),
-                        last.endOffset());
+                List<Token> bodyTokens = relex(unit, tokens.get(i), last);
                 return new ParsedBody(new Body(unit, name, kind, parameters, bodyTokens), end);
             }
         }
         return null;
     }
 
-    private static int matchingAtomicEnd(List<Token> tokens, int begin) {
-        int depth = 0;
-        int caseDepth = 0;
-        for (int i = begin; i < tokens.size(); i++) {
+    private static int matchingAtomicEnd(List<Token> tokens, int begin, int limit) {
+        List<String> constructs = new ArrayList<>();
+        int beginCount = 0;
+        for (int i = begin; i < limit; i++) {
             Token token = tokens.get(i);
             if (token.matchesKeyword("CASE")) {
-                caseDepth++;
+                constructs.add("CASE");
             } else if (token.matchesKeyword("BEGIN")) {
-                depth++;
+                constructs.add("BEGIN");
+                beginCount++;
             } else if (token.matchesKeyword("END")) {
-                if (caseDepth > 0) {
-                    caseDepth--;
-                } else if (depth > 0) {
-                    depth--;
-                    if (depth == 0) {
-                        return i;
+                Token next = i + 1 < limit ? tokens.get(i + 1) : null;
+                if (next != null && next.type() == TokenType.WORD
+                        && (next.matchesKeyword("IF") || next.matchesKeyword("LOOP")
+                        || next.matchesKeyword("WHILE") || next.matchesKeyword("FOR"))) {
+                    i++;
+                    continue;
+                }
+                if (next != null && next.matchesKeyword("CASE")) {
+                    if (!constructs.isEmpty() && "CASE".equals(constructs.getLast())) {
+                        constructs.removeLast();
+                    }
+                    i++;
+                    continue;
+                }
+                if (!constructs.isEmpty()) {
+                    String popped = constructs.removeLast();
+                    if ("BEGIN".equals(popped)) {
+                        beginCount--;
+                        if (beginCount == 0) {
+                            return i;
+                        }
                     }
                 }
             }
@@ -169,9 +209,9 @@ public final class RoutineBodies {
         return -1;
     }
 
-    private static int returnEnd(List<Token> tokens, int start) {
+    private static int returnEnd(List<Token> tokens, int start, int limit) {
         int parenDepth = 0;
-        for (int i = start; i < tokens.size(); i++) {
+        for (int i = start; i < limit; i++) {
             Token token = tokens.get(i);
             if (isPunctuation(token, "(")) {
                 parenDepth++;
@@ -179,52 +219,42 @@ public final class RoutineBodies {
                 if (parenDepth > 0) {
                     parenDepth--;
                 }
-            } else if (parenDepth == 0 && isPunctuation(token, ";")) {
+            } else if (parenDepth == 0 && (isPunctuation(token, ";")
+                    || isImplicitDelimiter(tokens, i, limit))) {
                 return Math.max(i, start + 1);
             }
         }
-        return tokens.size();
+        return limit;
     }
 
-    private static List<Token> slice(List<Token> all, int startOffset, int endOffset) {
-        return all.stream()
-                .filter(token -> token.startOffset() >= startOffset && token.endOffset() <= endOffset)
-                .toList();
+    private static boolean isImplicitDelimiter(List<Token> tokens, int index, int limit) {
+        Token token = tokens.get(index);
+        if (!token.matchesKeyword("GO")
+                && !(token.type() == TokenType.OPERATOR && token.text().equals("/"))) {
+            return false;
+        }
+        Token previous = index > 0 ? tokens.get(index - 1) : null;
+        Token next = index + 1 < limit ? tokens.get(index + 1) : null;
+        return (previous == null || previous.line() < token.line())
+                && (next == null || next.line() > token.line());
+    }
+
+    private static List<Token> relex(SqlUnit unit, Token first, Token last) {
+        String sql = unit.sql();
+        int start = first.startOffset();
+        int end = last.endOffset();
+        if (start < 0 || end > sql.length() || start > end) {
+            return List.of();
+        }
+        return SqlLexer.tokenize(sql.substring(start, end), start, first.line(), first.column());
     }
 
     private static Body literalBody(SqlUnit unit, Token bodyToken, String name, Kind kind,
                                     List<Parameter> parameters) {
-        if (bodyToken.type() == TokenType.DOLLAR_STRING) {
-            return body(unit, bodyToken, name, kind, parameters);
-        }
-        String text = bodyToken.text();
-        int quote = text.indexOf('\'');
-        if (quote < 0 || !text.endsWith("'") || text.length() <= quote + 1) {
+        List<Token> tokens = SqlStringLiterals.tokens(bodyToken);
+        if (tokens == null) {
             return null;
         }
-        String content = text.substring(quote + 1, text.length() - 1).replace("''", "'");
-        List<Token> tokens = SqlLexer.tokenize(content,
-                bodyToken.startOffset() + quote + 1,
-                bodyToken.line(),
-                bodyToken.column() + quote + 1);
-        return new Body(unit, name, kind, parameters, tokens);
-    }
-
-    private static Body body(SqlUnit unit, Token body, String name, Kind kind, List<Parameter> parameters) {
-        String text = body.text();
-        int secondDollar = text.indexOf('$', 1);
-        if (secondDollar < 0) {
-            return null;
-        }
-        int delimiterLength = secondDollar + 1;
-        if (text.length() < delimiterLength * 2) {
-            return null;
-        }
-        String content = text.substring(delimiterLength, text.length() - delimiterLength);
-        List<Token> tokens = SqlLexer.tokenize(content,
-                body.startOffset() + delimiterLength,
-                body.line(),
-                body.column() + delimiterLength);
         return new Body(unit, name, kind, parameters, tokens);
     }
 
@@ -378,9 +408,9 @@ public final class RoutineBodies {
         };
     }
 
-    private static int matchingParen(List<Token> tokens, int open) {
+    private static int matchingParen(List<Token> tokens, int open, int limit) {
         int depth = 0;
-        for (int i = open; i < tokens.size(); i++) {
+        for (int i = open; i < limit; i++) {
             if (isPunctuation(tokens.get(i), "(")) {
                 depth++;
             } else if (isPunctuation(tokens.get(i), ")")) {
@@ -393,17 +423,9 @@ public final class RoutineBodies {
         return -1;
     }
 
-    private static int indexOf(List<Token> tokens, String keyword, int from) {
-        for (int i = from; i < tokens.size(); i++) {
-            if (tokens.get(i).matchesKeyword(keyword)) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    private static int indexOfPunctuation(List<Token> tokens, String punctuation, int from) {
-        for (int i = from; i < tokens.size(); i++) {
+    private static int indexOfPunctuation(List<Token> tokens, String punctuation, int from,
+                                          int limit) {
+        for (int i = from; i < limit; i++) {
             if (isPunctuation(tokens.get(i), punctuation)) {
                 return i;
             }

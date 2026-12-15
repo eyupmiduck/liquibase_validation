@@ -227,6 +227,30 @@ class LinterCliTest {
     }
 
     /**
+     * An included project rule with a warning default is also warned about when
+     * failOn is higher, and {@code --fail-on none} suppresses the warning.
+     */
+    @Test
+    void includedProjectRuleWarnsBelowFailOnUnlessFailOnNone() throws IOException {
+        Path root = changelog("include-project-warning", CLEAN);
+        Path warning = config("""
+                failOn: error
+                include:
+                  - project-duplicate-object
+                """);
+
+        Result warned = run("--changelog-root", root.toString(), "--config", warning.toString());
+        assertEquals(0, warned.code(), warned.err());
+        assertTrue(warned.err().contains("included rule 'project-duplicate-object'"), warned.err());
+        assertTrue(warned.err().contains("below failOn"), warned.err());
+
+        Result ignored = run("--changelog-root", root.toString(), "--config", warning.toString(),
+                "--fail-on", "none");
+        assertEquals(0, ignored.code(), ignored.err());
+        assertFalse(ignored.err().contains("below failOn"), ignored.err());
+    }
+
+    /**
      * The PostgreSQL version from the configuration gates {@code ALTER TYPE ...
      * ADD VALUE}.
      */

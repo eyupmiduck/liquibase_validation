@@ -134,6 +134,43 @@ class RequireConcurrentIndexCreationRuleTest {
     }
 
     /**
+     * Column-level UNIQUE and PRIMARY KEY constraints on ADD COLUMN build a
+     * blocking index just like table-level constraints.
+     */
+    @Test
+    void reportsColumnConstraintUniqueAndPrimaryKey() {
+        List<Rule.Violation> unique = new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD COLUMN c int UNIQUE;"));
+        assertEquals(1, unique.size());
+        assertEquals("ALTER TABLE ... ADD UNIQUE", unique.getFirst().statement());
+
+        List<Rule.Violation> primary = new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD COLUMN c int PRIMARY KEY;"));
+        assertEquals(1, primary.size());
+        assertEquals("ALTER TABLE ... ADD PRIMARY KEY", primary.getFirst().statement());
+    }
+
+    /**
+     * USING INDEX only avoids the blocking build when it names a pre-built
+     * index; USING INDEX TABLESPACE builds a new one.
+     */
+    @Test
+    void acceptsUsingIndexOnlyWhenItNamesAnIndex() {
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context(
+                        "ALTER TABLE t ADD CONSTRAINT uq UNIQUE (c) USING INDEX idx;"))
+                .isEmpty());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context(
+                        "ALTER TABLE t ADD CONSTRAINT uq UNIQUE (c) USING INDEX TABLESPACE fast;"))
+                .size());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context(
+                        "ALTER TABLE t ADD CONSTRAINT pk PRIMARY KEY (c) USING INDEX TABLESPACE fast;"))
+                .size());
+    }
+
+    /**
      * Identifiers are compared after normalisation, so an unquoted reference does
      * not match a quoted one of a different case.
      */

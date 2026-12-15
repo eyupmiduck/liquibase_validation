@@ -177,6 +177,19 @@ class RequireNotValidConstraintRuleTest {
     }
 
     /**
+     * A simple dynamic DDL string executed inside a DO block is inspected, and
+     * a dynamically created table counts as fresh for the exemption.
+     */
+    @Test
+    void inspectsDynamicDdlInsideDoBlocks() {
+        assertEquals(1, check("DO $$ BEGIN"
+                + " EXECUTE format('ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0)');"
+                + " END $$;").size());
+        assertTrue(check("DO $$ BEGIN EXECUTE 'CREATE TABLE t (x int)'; END $$;"
+                + " ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0);").isEmpty());
+    }
+
+    /**
      * The rollback direction is checked against its own created tables.
      */
     @Test

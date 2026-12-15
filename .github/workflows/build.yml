@@ -8,12 +8,12 @@ on:
     branches:
       - main
 
-# The workflow only reads the repository; packages:read lets the API
-# compatibility gate resolve the published baseline artifact. The Codecov step
-# is advisory.
+# The workflow only reads the repository. packages:read is granted only to the
+# test job, where the API compatibility gate resolves the published baseline
+# artifact; the aggregate build job needs no package access. The Codecov step is
+# advisory.
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -24,6 +24,9 @@ jobs:
     name: Build (PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
     strategy:
       # Report every failing version rather than stopping at the first.
       fail-fast: false
@@ -84,7 +87,20 @@ jobs:
           # Read-only token for the GitHub Packages baseline artifact; the
           # pom's github-packages profile supplies the repository URL.
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./mvnw --batch-mode --no-transfer-progress verify -Dpostgres.image=${{ matrix.postgres }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Fork and Dependabot pull_request runs receive a restricted token that
+          # cannot read GitHub Packages. Skip baseline resolution and the API gate
+          # for them; push/main and trusted pull_request runs still enforce it.
+          if [[ "${EVENT_NAME}" == "pull_request" ]] &&
+            [[ "${HEAD_REPOSITORY}" != "${GITHUB_REPOSITORY}" || "${GITHUB_ACTOR}" == "dependabot[bot]" ]]; then
+            args+=(-Ddisable-github-packages -Dmdep.skip=true -Djapicmp.skip=true)
+          fi
+          ./mvnw --batch-mode --no-transfer-progress verify \
+            -Dpostgres.image=${{ matrix.postgres }} "${args[@]}"
 
       - name: Verify the coverage report exists
         # A missing report means the coverage configuration broke; fail here so

@@ -93,9 +93,10 @@ public final class SingleStatementRule implements Rule {
         if (statementCount <= 1) {
             return;
         }
+        TransactionForbiddenClassifier.State state = new TransactionForbiddenClassifier.State();
         for (SqlUnit unit : applicable) {
             List<Classification> classifications = TransactionForbiddenClassifier.classify(
-                    unit.tokens(), unit.commands(), pgVersion, committingProcedures);
+                    unit.tokens(), unit.commands(), pgVersion, committingProcedures, state);
             Set<TransactionForbiddenClassifier.Family> reportedFamilies =
                     EnumSet.noneOf(TransactionForbiddenClassifier.Family.class);
             for (Classification classification : classifications) {

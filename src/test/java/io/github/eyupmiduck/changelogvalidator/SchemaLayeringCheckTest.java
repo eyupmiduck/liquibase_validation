@@ -350,6 +350,68 @@ class SchemaLayeringCheckTest extends PostgresTestBase {
     }
 
     /**
+     * A quoted search_path element with different case does not name the
+     * lower-case configured schema.
+     */
+    @Test
+    void doesNotMatchAQuotedSearchPathSchemaWithDifferentCase() throws SQLException {
+        try (Connection owner = openOwnerConnection();
+             Statement statement = owner.createStatement()) {
+            statement.execute("CREATE FUNCTION " + BOTTOM + ".path_quoted_case() RETURNS integer"
+                    + " LANGUAGE sql SET search_path = \"LAYERING_TOP\", pg_catalog AS 'SELECT 1'");
+        }
+
+        SchemaLayeringCheck.Report report = inspect(Set.of());
+        assertTrue(report.unexpected().stream()
+                        .noneMatch(reference -> "path_quoted_case".equals(reference.fromRoutine())),
+                report.unexpected().toString());
+    }
+
+    /**
+     * A CHECK constraint in a lower schema that calls a higher-schema function
+     * is reported through {@code pg_depend}.
+     */
+    @Test
+    void reportsACheckConstraintCallingAHigherSchemaFunction() throws SQLException {
+        try (Connection owner = openOwnerConnection();
+             Statement statement = owner.createStatement()) {
+            statement.execute("CREATE FUNCTION " + TOP + ".allowed_value(integer) RETURNS boolean"
+                    + " LANGUAGE sql IMMUTABLE AS 'SELECT $1 > 0'");
+            statement.execute("CREATE TABLE " + BOTTOM + ".constraint_table"
+                    + " (id integer CONSTRAINT id_allowed CHECK (" + TOP + ".allowed_value(id)))");
+        }
+
+        SchemaLayeringCheck.Report report = inspect(Set.of());
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(reference -> reference.fromSchema().equals(BOTTOM)
+                                && reference.fromRoutine().startsWith("constraint_table")
+                                && reference.toSchema().equals(TOP)
+                                && "allowed_value".equals(reference.toObject())),
+                report.unexpected().toString());
+    }
+
+    /**
+     * A view in a lower schema that calls a higher-schema function is reported
+     * through {@code pg_depend}.
+     */
+    @Test
+    void reportsAViewCallingAHigherSchemaFunction() throws SQLException {
+        try (Connection owner = openOwnerConnection();
+             Statement statement = owner.createStatement()) {
+            statement.execute("CREATE VIEW " + BOTTOM + ".view_using_top AS SELECT "
+                    + TOP + ".top_fn() AS value");
+        }
+
+        SchemaLayeringCheck.Report report = inspect(Set.of());
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(reference -> reference.fromSchema().equals(BOTTOM)
+                                && "view_using_top".equals(reference.fromRoutine())
+                                && reference.toSchema().equals(TOP)
+                                && "top_fn".equals(reference.toObject())),
+                report.unexpected().toString());
+    }
+
+    /**
      * A configured schema with no routine, relation or type is reported, so a
      * misspelled schema cannot pass vacuously.
      */

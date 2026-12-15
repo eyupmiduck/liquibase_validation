@@ -157,15 +157,40 @@ public final class SqlStatementSplitter {
         int start = -1;
         int lastEnd = -1;
         int beginDepth = 0;
+        boolean suppressBeginEnd = splitStatements && implicitDefault;
+        List<String> constructs = new ArrayList<>();
+        int skipCaseIndex = -1;
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
-            if (splitStatements && token.type() == TokenType.WORD) {
-                if (token.matchesKeyword("BEGIN")
+            if (suppressBeginEnd && token.type() == TokenType.WORD) {
+                if (index == skipCaseIndex) {
+                    skipCaseIndex = -1;
+                } else if (token.matchesKeyword("BEGIN")
                         && !isBeginException(nextNonTrivia(tokens, index))) {
+                    constructs.add("BEGIN");
                     beginDepth++;
-                } else if (token.matchesKeyword("END") && beginDepth > 0
+                } else if (token.matchesKeyword("CASE") && beginDepth > 0) {
+                    constructs.add("CASE");
+                } else if (token.matchesKeyword("END")
                         && !isEndException(nextNonTrivia(tokens, index))) {
-                    beginDepth--;
+                    int nextIndex = nextNonTriviaIndex(tokens, index);
+                    Token next = nextIndex >= 0 ? tokens.get(nextIndex) : null;
+                    if (next != null && next.type() == TokenType.WORD
+                            && (next.matchesKeyword("IF") || next.matchesKeyword("LOOP")
+                            || next.matchesKeyword("WHILE") || next.matchesKeyword("FOR"))) {
+                        // END IF/LOOP/WHILE/FOR closes a compound construct that
+                        // is not a BEGIN block.
+                    } else if (next != null && next.matchesKeyword("CASE")) {
+                        if (!constructs.isEmpty() && "CASE".equals(constructs.getLast())) {
+                            constructs.removeLast();
+                        }
+                        skipCaseIndex = nextIndex;
+                    } else if (!constructs.isEmpty()) {
+                        String popped = constructs.removeLast();
+                        if ("BEGIN".equals(popped)) {
+                            beginDepth--;
+                        }
+                    }
                 }
             }
             boolean delimiterToken = splitStatements && beginDepth == 0
@@ -191,21 +216,34 @@ public final class SqlStatementSplitter {
     }
 
     private static Token nextNonTrivia(List<Token> tokens, int index) {
+        int next = nextNonTriviaIndex(tokens, index);
+        return next < 0 ? null : tokens.get(next);
+    }
+
+    private static int nextNonTriviaIndex(List<Token> tokens, int index) {
         for (int i = index + 1; i < tokens.size(); i++) {
             if (!tokens.get(i).isTrivia()) {
-                return tokens.get(i);
+                return i;
             }
         }
-        return null;
+        return -1;
     }
 
     private static boolean isBeginException(Token next) {
-        return next != null && (next.matchesKeyword("TRANSACTION")
+        if (next == null || next.type() != TokenType.WORD) {
+            return true;
+        }
+        return next.matchesKeyword("TRANSACTION")
                 || next.matchesKeyword("TRANS")
                 || next.matchesKeyword("TRAN")
                 || next.matchesKeyword("DIALOG")
                 || next.matchesKeyword("CONVERSATION")
-                || next.matchesKeyword("DISTRIBUTED"));
+                || next.matchesKeyword("DISTRIBUTED")
+                || next.matchesKeyword("WORK")
+                || next.matchesKeyword("ISOLATION")
+                || next.matchesKeyword("READ")
+                || next.matchesKeyword("DEFERRABLE")
+                || next.matchesKeyword("NOT");
     }
 
     private static boolean isEndException(Token next) {

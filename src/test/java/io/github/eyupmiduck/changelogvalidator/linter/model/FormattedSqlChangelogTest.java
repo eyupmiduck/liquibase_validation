@@ -284,6 +284,43 @@ class FormattedSqlChangelogTest {
     }
 
     /**
+     * The marker must contain the full {@code liquibase formatted sql} phrase;
+     * looser lookalike comments are ordinary SQL and are rejected.
+     */
+    @Test
+    void rejectsMarkerLookalikesMissingTheSqlWordOrSeparator() {
+        for (String marker : List.of("--liquibase formatted", "--liquibaseformatted sql",
+                "--liquibase formatted sqlish")) {
+            assertThrows(IOException.class, () -> parse(marker + "\n--changeset a:1\nSELECT 1;\n"), marker);
+        }
+    }
+
+    /**
+     * A Unicode separator after {@code --} is not the whitespace Liquibase's
+     * directive regexes accept, so the line stays an ordinary comment.
+     */
+    @Test
+    void doesNotTreatUnicodeSeparatorAsDirectiveWhitespace() throws IOException {
+        ChangeSet changeSet = parse("""
+                --liquibase formatted sql
+                --changeset a:1
+                SELECT 1;
+                --\u2003changeset a:2
+                SELECT 2;
+                """).getFirst();
+
+        String sql = changeSet.sqlSources().getFirst().text();
+        assertTrue(sql.contains("changeset a:2"), sql);
+        assertEquals(1, parse("""
+                --liquibase formatted sql
+                --changeset a:1
+                SELECT 1;
+                --\u2003changeset a:2
+                SELECT 2;
+                """).size());
+    }
+
+    /**
      * Formatted SQL booleans accept only unquoted true/false after a colon,
      * matching Liquibase's case-insensitive Boolean values and failing closed on
      * XML-style spellings, quoted values and the equals separator.

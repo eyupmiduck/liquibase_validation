@@ -247,13 +247,13 @@ public final class Linter {
         List<Finding> findings = new ArrayList<>();
         List<ProjectAnalysisRule.AnalyzedChangeSet> analyzed = new ArrayList<>();
         Map<ChangeSet, List<Suppression>> suppressionsByChangeSet = new IdentityHashMap<>();
-        Map<ChangeSet, RuleContext> contexts = new IdentityHashMap<>();
         if (anyChangesetRule || anyAnalysisRule) {
             for (ChangeSet changeSet : project.changesets()) {
                 RuleContext context = context(changeSet);
-                contexts.put(changeSet, context);
+                ContextInfo info = new ContextInfo(context,
+                        ranges(context.forward()), ranges(context.rollback()));
                 analyzed.add(new ProjectAnalysisRule.AnalyzedChangeSet(changeSet, context));
-                List<Suppression> suppressions = suppressions(context, changeSet);
+                List<Suppression> suppressions = suppressions(context);
                 suppressionsByChangeSet.put(changeSet, suppressions);
                 if (anyChangesetRule) {
                     for (Rule rule : rules) {
@@ -264,7 +264,7 @@ public final class Linter {
                         List<Rule.Violation> violations = Objects.requireNonNull(rule.check(context),
                                 () -> "rule " + rule.id() + " returned null from check()");
                         for (Rule.Violation violation : violations) {
-                            Direction direction = direction(rule, context, violation);
+                            Direction direction = direction(rule, info, violation);
                             if (suppressed(suppressions, rule.id(), violation.file(),
                                     violation.line(), violation.column(), direction)) {
                                 continue;
@@ -274,6 +274,16 @@ public final class Linter {
                                     violation.statement(), violation.message(), violation.help()));
                         }
                     }
+                }
+            }
+        } else {
+            // A project-rules-only run must not read SQL files (they may not
+            // exist yet), but an inline suppression can still target a project
+            // rule by id.
+            for (ChangeSet changeSet : project.changesets()) {
+                List<Suppression> suppressions = inlineSuppressions(changeSet);
+                if (!suppressions.isEmpty()) {
+                    suppressionsByChangeSet.put(changeSet, suppressions);
                 }
             }
         }
@@ -287,10 +297,7 @@ public final class Linter {
             for (ProjectRule.Violation violation : violations) {
                 ChangeSet changeSet = violation.changeSet();
                 List<Suppression> suppressions = suppressionsByChangeSet.getOrDefault(changeSet, List.of());
-                RuleContext ruleContext = contexts.get(changeSet);
-                if (ruleContext != null && suppressed(suppressions, rule.id(),
-                        changeSet.changelogFile(), violation.line(), violation.column(),
-                        direction(ruleContext, changeSet.changelogFile(), violation.line()))) {
+                if (suppressedChangeSet(suppressions, rule.id())) {
                     continue;
                 }
                 findings.add(new Finding(rule.id(), severity, changeSet.id(), changeSet.author(),
@@ -312,10 +319,7 @@ public final class Linter {
                     if (changeSet != null) {
                         List<Suppression> suppressions =
                                 suppressionsByChangeSet.getOrDefault(changeSet, List.of());
-                        RuleContext ruleContext = contexts.get(changeSet);
-                        if (ruleContext != null && suppressed(suppressions, rule.id(),
-                                violation.file(), violation.line(), violation.column(),
-                                direction(ruleContext, violation.file(), violation.line()))) {
+                        if (suppressedChangeSet(suppressions, rule.id())) {
                             continue;
                         }
                     }
@@ -361,35 +365,47 @@ public final class Linter {
                 units(changeSet, changeSet.rollbackSources(), true));
     }
 
-    private List<Suppression> suppressions(RuleContext context, ChangeSet changeSet) {
+    private List<Suppression> suppressions(RuleContext context) {
         List<Suppression> suppressions = new ArrayList<>();
-        scanUnits(context.forward(), false, context, changeSet, suppressions);
-        scanUnits(context.rollback(), true, context, changeSet, suppressions);
+        scanUnits(context.forward(), false, suppressions);
+        scanUnits(context.rollback(), true, suppressions);
         return suppressions;
     }
 
-    private void scanUnits(List<SqlUnit> units, boolean rollback, RuleContext context,
-                           ChangeSet changeSet, List<Suppression> suppressions) {
+    private List<Suppression> inlineSuppressions(ChangeSet changeSet) throws IOException {
+        List<SqlUnit> forward = units(changeSet, changeSet.sqlSources().stream()
+                .filter(SqlSource::isInline).toList(), false);
+        List<SqlUnit> rollback = units(changeSet, changeSet.rollbackSources().stream()
+                .filter(SqlSource::isInline).toList(), true);
+        return suppressions(new RuleContext(changeSet, forward, rollback));
+    }
+
+    private void scanUnits(List<SqlUnit> units, boolean rollback, List<Suppression> suppressions) {
         for (SqlUnit unit : units) {
-            scanSuppressions(unit.tokens(), unit, rollback, changeSet, suppressions);
+            Set<String> seen = new HashSet<>();
+            scanSuppressions(unit.tokens(), unit, rollback, seen, suppressions);
             for (RoutineBodies.Body body : RoutineBodies.find(List.of(unit))) {
                 if (body.kind() != RoutineBodies.Kind.UNKNOWN) {
-                    scanSuppressions(body.tokens(), body.unit(), rollback, changeSet, suppressions);
+                    scanSuppressions(body.tokens(), unit, rollback, seen, suppressions);
                 }
             }
             for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
-                scanSuppressions(body.tokens(), body.unit(), rollback, changeSet, suppressions);
+                scanSuppressions(body.tokens(), unit, rollback, seen, suppressions);
             }
         }
     }
 
     private void scanSuppressions(List<Token> tokens, SqlUnit unit, boolean rollback,
-                                  ChangeSet changeSet, List<Suppression> suppressions) {
+                                  Set<String> seen, List<Suppression> suppressions) {
         for (Token token : tokens) {
             if (token.type() != TokenType.LINE_COMMENT && token.type() != TokenType.DIRECTIVE) {
                 continue;
             }
             if (!startsLine(unit.sql(), token.startOffset())) {
+                continue;
+            }
+            String key = token.type() + ":" + token.startOffset() + ":" + token.endOffset();
+            if (!seen.add(key)) {
                 continue;
             }
             Matcher matcher = SUPPRESSION.matcher(token.text());
@@ -443,12 +459,12 @@ public final class Linter {
                         + file + ":" + line);
             }
         }
-        int[] target = targetStatementLines(unit, token);
-        return new Suppression(Set.copyOf(ruleIds), file, line, token.column(), reason, rollback,
-                unit, target[0], target[1]);
+        int[] target = targetStatementOffsets(unit, token);
+        return new Suppression(Collections.unmodifiableSet(new LinkedHashSet<>(ruleIds)), file, line,
+                token.column(), rollback, target[0], target[1], lineStarts(unit.sql()));
     }
 
-    private int[] targetStatementLines(SqlUnit unit, Token directive) {
+    private int[] targetStatementOffsets(SqlUnit unit, Token directive) {
         List<SqlStatement> statements = unit.commands();
         SqlStatement target = null;
         for (SqlStatement statement : statements) {
@@ -467,62 +483,110 @@ public final class Linter {
             }
         }
         if (target == null) {
-            return new int[]{directive.line(), directive.line()};
+            return new int[]{directive.startOffset(), directive.endOffset()};
         }
-        int startLine = Integer.MAX_VALUE;
-        int endLine = 0;
-        for (Token token : unit.tokens()) {
-            if (token.endOffset() <= target.startOffset() || token.startOffset() >= target.endOffset()) {
-                continue;
-            }
-            startLine = Math.min(startLine, token.line());
-            endLine = Math.max(endLine, endLine(token));
-        }
-        if (endLine == 0) {
-            return new int[]{directive.line(), directive.line()};
-        }
-        return new int[]{startLine, endLine};
+        return new int[]{target.startOffset(), target.endOffset()};
     }
 
-    private Direction direction(Rule rule, RuleContext context, Rule.Violation violation) {
-        boolean forward = inUnits(context.forward(), violation.file(), violation.line());
-        boolean rollback = inUnits(context.rollback(), violation.file(), violation.line());
+    /**
+     * Computes the zero-based offset of each line start once, so a line/column
+     * location can be checked against a suppression's statement span even when
+     * several statements share a line.
+     */
+    private static int[] lineStarts(String sql) {
+        List<Integer> starts = new ArrayList<>();
+        starts.add(0);
+        for (int i = 0; i < sql.length(); i++) {
+            char current = sql.charAt(i);
+            if (current == '\n') {
+                starts.add(i + 1);
+            } else if (current == '\r') {
+                if (i + 1 < sql.length() && sql.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                starts.add(i + 1);
+            }
+        }
+        return starts.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static List<UnitRange> ranges(List<SqlUnit> units) {
+        List<UnitRange> ranges = new ArrayList<>();
+        for (SqlUnit unit : units) {
+            int prefix = unit.source().isInline()
+                    ? unit.source().line() - 1 + unit.source().column() - 1
+                    : 0;
+            int start = Integer.MAX_VALUE;
+            int end = 0;
+            for (Token token : unit.tokens()) {
+                if (token.startOffset() < prefix) {
+                    continue;
+                }
+                start = Math.min(start, token.line());
+                end = Math.max(end, endLine(token));
+            }
+            if (start == Integer.MAX_VALUE) {
+                start = unit.source().line();
+                end = start;
+            }
+            ranges.add(new UnitRange(unit.file(), start, end));
+        }
+        return List.copyOf(ranges);
+    }
+
+    private boolean inUnits(List<UnitRange> ranges, Path file, int line) {
+        for (UnitRange range : ranges) {
+            if (range.file().equals(file) && line >= range.startLine() && line <= range.endLine()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Direction direction(Rule rule, ContextInfo info, Rule.Violation violation) {
+        boolean forward = inUnits(info.forwardRanges(), violation.file(), violation.line());
+        boolean rollback = inUnits(info.rollbackRanges(), violation.file(), violation.line());
         if (forward && !rollback) {
             return Direction.FORWARD;
         }
         if (rollback && !forward) {
             return Direction.ROLLBACK;
         }
-        if (!forward && !rollback) {
-            return Direction.BOTH;
-        }
-        boolean inForward = rule.check(new RuleContext(context.changeSet(), context.forward(), List.of()))
-                .contains(violation);
-        boolean inRollback = rule.check(new RuleContext(context.changeSet(), List.of(), context.rollback()))
-                .contains(violation);
+        SideResults side = info.sideResults().computeIfAbsent(rule.id(), id -> new SideResults(
+                rule.check(new RuleContext(info.context().changeSet(), info.context().forward(), List.of())),
+                rule.check(new RuleContext(info.context().changeSet(), List.of(), info.context().rollback()))));
+        boolean inForward = side.forward().contains(violation);
+        boolean inRollback = side.rollback().contains(violation);
         if (inForward && !inRollback) {
             return Direction.FORWARD;
         }
         if (inRollback && !inForward) {
             return Direction.ROLLBACK;
         }
+        if (inForward) {
+            return Direction.AMBIGUOUS;
+        }
         return Direction.BOTH;
     }
 
-    private Direction direction(RuleContext context, Path file, int line) {
-        boolean forward = inUnits(context.forward(), file, line);
-        boolean rollback = inUnits(context.rollback(), file, line);
-        if (forward && !rollback) {
-            return Direction.FORWARD;
+    private boolean suppressedChangeSet(List<Suppression> suppressions, String ruleId) {
+        List<Suppression> matching = new ArrayList<>();
+        for (Suppression suppression : suppressions) {
+            if (suppression.ruleIds.contains(ruleId)) {
+                matching.add(suppression);
+            }
         }
-        if (rollback && !forward) {
-            return Direction.ROLLBACK;
+        for (Suppression suppression : matching) {
+            suppression.used = true;
         }
-        return Direction.BOTH;
+        return !matching.isEmpty();
     }
 
     private boolean suppressed(List<Suppression> suppressions, String ruleId,
                                Path file, int line, int column, Direction direction) {
+        if (direction == Direction.AMBIGUOUS) {
+            return false;
+        }
         List<Suppression> matching = new ArrayList<>();
         for (Suppression suppression : suppressions) {
             if (!suppression.ruleIds.contains(ruleId) || !suppression.file.equals(file)) {
@@ -534,7 +598,7 @@ public final class Linter {
             if (direction == Direction.ROLLBACK && !suppression.rollback) {
                 continue;
             }
-            if (line < suppression.startLine || line > suppression.endLine) {
+            if (!suppression.contains(line, column)) {
                 continue;
             }
             matching.add(suppression);
@@ -543,28 +607,6 @@ public final class Linter {
             suppression.used = true;
         }
         return !matching.isEmpty();
-    }
-
-    private boolean inUnits(List<SqlUnit> units, Path file, int line) {
-        for (SqlUnit unit : units) {
-            if (!unit.file().equals(file)) {
-                continue;
-            }
-            int start = Integer.MAX_VALUE;
-            int end = 0;
-            for (Token token : unit.tokens()) {
-                start = Math.min(start, token.line());
-                end = Math.max(end, endLine(token));
-            }
-            if (start == Integer.MAX_VALUE) {
-                start = unit.source().line();
-                end = start;
-            }
-            if (line >= start && line <= end) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private List<SqlUnit> units(ChangeSet changeSet, List<SqlSource> sources, boolean rollback) throws IOException {
@@ -587,7 +629,79 @@ public final class Linter {
     }
 
     private enum Direction {
-        FORWARD, ROLLBACK, BOTH
+        FORWARD, ROLLBACK, BOTH, AMBIGUOUS
+    }
+
+    private static final class UnitRange {
+        private final Path file;
+        private final int startLine;
+        private final int endLine;
+
+        private UnitRange(Path file, int startLine, int endLine) {
+            this.file = file;
+            this.startLine = startLine;
+            this.endLine = endLine;
+        }
+
+        private Path file() {
+            return file;
+        }
+
+        private int startLine() {
+            return startLine;
+        }
+
+        private int endLine() {
+            return endLine;
+        }
+    }
+
+    private static final class SideResults {
+        private final List<Rule.Violation> forward;
+        private final List<Rule.Violation> rollback;
+
+        private SideResults(List<Rule.Violation> forward, List<Rule.Violation> rollback) {
+            this.forward = forward;
+            this.rollback = rollback;
+        }
+
+        private List<Rule.Violation> forward() {
+            return forward;
+        }
+
+        private List<Rule.Violation> rollback() {
+            return rollback;
+        }
+    }
+
+    private static final class ContextInfo {
+        private final RuleContext context;
+        private final List<UnitRange> forwardRanges;
+        private final List<UnitRange> rollbackRanges;
+        private final Map<String, SideResults> sideResults = new HashMap<>();
+
+        private ContextInfo(RuleContext context, List<UnitRange> forwardRanges,
+                            List<UnitRange> rollbackRanges) {
+            this.context = context;
+            this.forwardRanges = forwardRanges;
+            this.rollbackRanges = rollbackRanges;
+        }
+
+        private RuleContext context() {
+            return context;
+        }
+
+        private List<UnitRange> forwardRanges() {
+            return forwardRanges;
+        }
+
+        private List<UnitRange> rollbackRanges() {
+            return rollbackRanges;
+        }
+
+        private Map<String, SideResults> sideResults() {
+            return sideResults;
+        }
     }
 
     private static final class Suppression {
@@ -595,24 +709,31 @@ public final class Linter {
         private final Path file;
         private final int line;
         private final int column;
-        private final String reason;
         private final boolean rollback;
-        private final SqlUnit unit;
-        private final int startLine;
-        private final int endLine;
+        private final int targetStartOffset;
+        private final int targetEndOffset;
+        private final int[] lineStarts;
         private boolean used;
 
-        private Suppression(Set<String> ruleIds, Path file, int line, int column, String reason,
-                            boolean rollback, SqlUnit unit, int startLine, int endLine) {
+        private Suppression(Set<String> ruleIds, Path file, int line, int column,
+                            boolean rollback, int targetStartOffset, int targetEndOffset,
+                            int[] lineStarts) {
             this.ruleIds = ruleIds;
             this.file = file;
             this.line = line;
             this.column = column;
-            this.reason = reason;
             this.rollback = rollback;
-            this.unit = unit;
-            this.startLine = startLine;
-            this.endLine = endLine;
+            this.targetStartOffset = targetStartOffset;
+            this.targetEndOffset = targetEndOffset;
+            this.lineStarts = lineStarts;
+        }
+
+        private boolean contains(int violationLine, int violationColumn) {
+            if (violationLine < 1 || violationLine > lineStarts.length) {
+                return false;
+            }
+            int offset = lineStarts[violationLine - 1] + Math.max(0, violationColumn - 1);
+            return offset >= targetStartOffset && offset < targetEndOffset;
         }
     }
 }

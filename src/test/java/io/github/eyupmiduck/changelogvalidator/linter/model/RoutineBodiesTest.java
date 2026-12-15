@@ -170,6 +170,85 @@ class RoutineBodiesTest {
                 body.parameters().stream().map(RoutineBodies.Parameter::mode).toList());
     }
 
+    /**
+     * Body searches stay within the declaration's statement, and the earliest
+     * body form wins rather than a later statement's AS body.
+     */
+    @Test
+    void boundsBodySearchToTheDeclarationAndPicksTheEarliestForm() {
+        String sql = "CREATE FUNCTION a() RETURNS int LANGUAGE sql"
+                + " BEGIN ATOMIC SELECT 1 AS 'alias'; END;"
+                + " CREATE FUNCTION b() RETURNS int AS $$ SELECT 2 $$ LANGUAGE sql;";
+        List<RoutineBodies.Body> bodies = RoutineBodies.find(List.of(unit(sql)));
+
+        assertEquals(2, bodies.size());
+        assertEquals("a", bodies.get(0).name());
+        assertTrue(bodies.get(0).tokens().stream().anyMatch(token -> token.matchesKeyword("BEGIN")));
+        assertTrue(bodies.get(0).tokens().stream().noneMatch(token -> token.matchesKeyword("SELECT")
+                && token.text().equals("2")));
+        assertEquals("b", bodies.get(1).name());
+        assertTrue(bodies.get(1).tokens().stream().anyMatch(token -> token.text().equals("2")));
+    }
+
+    /**
+     * A RETURN body stops at the implicit GO delimiter's statement boundary.
+     */
+    @Test
+    void returnBodyStopsBeforeTheNextImplicitDelimiterStatement() {
+        RoutineBodies.Body body = RoutineBodies.find(List.of(unit(
+                "CREATE FUNCTION f() RETURNS int LANGUAGE sql RETURN 1\nGO\nSELECT 2;"))).getFirst();
+
+        assertTrue(body.tokens().stream().anyMatch(token -> token.matchesKeyword("RETURN")));
+        assertTrue(body.tokens().stream().noneMatch(token -> token.matchesKeyword("SELECT")));
+    }
+
+    /**
+     * A CASE expression inside BEGIN ATOMIC ends at its own END, leaving the
+     * following statement and routine declaration intact.
+     */
+    @Test
+    void caseEndInsideBeginAtomicDoesNotCloseTheBody() {
+        String sql = "CREATE FUNCTION a() RETURNS int LANGUAGE sql BEGIN ATOMIC"
+                + " SELECT CASE WHEN true THEN 1 ELSE 2 END; SELECT 3; END;"
+                + " CREATE FUNCTION b() RETURNS int AS $$ SELECT 4 $$ LANGUAGE sql;";
+        List<RoutineBodies.Body> bodies = RoutineBodies.find(List.of(unit(sql)));
+
+        assertEquals(2, bodies.size());
+        assertEquals("a", bodies.get(0).name());
+        assertEquals(2, bodies.get(0).tokens().stream()
+                .filter(token -> token.matchesKeyword("SELECT")).count());
+        assertEquals("b", bodies.get(1).name());
+    }
+
+    /**
+     * A doubled quote in a single-quoted body keeps later token positions aligned
+     * with the original source, and an E-string body decodes backslash escapes
+     * without producing lexer errors.
+     */
+    @Test
+    void mapsQuotedAndEscapedLiteralBodyPositionsToTheSource() {
+        String singleSql = "CREATE FUNCTION f() RETURNS void AS"
+                + " 'BEGIN PERFORM ''x''; END;' LANGUAGE plpgsql;";
+        RoutineBodies.Body single = RoutineBodies.find(List.of(unit(singleSql))).getFirst();
+        Token perform = keyword(single, "PERFORM");
+        int sourceOffset = singleSql.indexOf("PERFORM");
+        assertEquals(sourceOffset + 1, perform.column());
+        assertTrue(single.tokens().stream().noneMatch(token -> token.type()
+                == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.ERROR));
+        Token string = single.tokens().stream()
+                .filter(token -> token.type() == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.STRING)
+                .findFirst().orElseThrow();
+        assertEquals("''x''", string.text());
+        assertEquals(string.startOffset() + string.text().length(), string.endOffset());
+
+        String escapedSql = "CREATE FUNCTION g() RETURNS void AS"
+                + " E'BEGIN\\n  EXECUTE \\'x\\';\\nEND;' LANGUAGE plpgsql;";
+        RoutineBodies.Body escaped = RoutineBodies.find(List.of(unit(escapedSql))).getFirst();
+        assertTrue(escaped.tokens().stream().anyMatch(token -> token.matchesKeyword("EXECUTE")));
+        assertTrue(escaped.tokens().stream().noneMatch(token -> token.type()
+                == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.ERROR));
+    }
+
     @Test
     void doesNotExtractTheDeclarationHeader() {
         RoutineBodies.Body body = RoutineBodies.find(List.of(unit(

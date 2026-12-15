@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
  */
 public final class FormattedSqlDirectives {
 
-    private static final Pattern MARKER = Pattern.compile("(?i)^\\s*--\\s*liquibase\\s*formatted.*$");
+    private static final Pattern MARKER =
+            Pattern.compile("(?i)^\\s*--\\s*liquibase\\s+formatted\\s+sql\\s*$");
 
     private FormattedSqlDirectives() {
     }
@@ -42,9 +43,18 @@ public final class FormattedSqlDirectives {
             return strippedLine;
         }
         int cursor = 2;
-        while (cursor < strippedLine.length() && Character.isWhitespace(strippedLine.charAt(cursor))) {
+        while (cursor < strippedLine.length() && isRegexWhitespace(strippedLine.charAt(cursor))) {
             cursor++;
         }
         return cursor == 2 ? strippedLine : "--" + strippedLine.substring(cursor);
+    }
+
+    /**
+     * Matches the horizontal whitespace accepted by the Java regular-expression
+     * directives and marker patterns, rather than the wider Unicode
+     * {@link Character#isWhitespace(int)} set.
+     */
+    private static boolean isRegexWhitespace(char character) {
+        return character == ' ' || character == '\t' || character == '\f' || character == '\u000B';
     }
 }

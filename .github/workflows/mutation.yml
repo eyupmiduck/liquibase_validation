@@ -52,4 +52,5 @@ jobs:
         with:
           name: pit-reports
           path: target/pit-reports
+          if-no-files-found: error
           retention-days: 30

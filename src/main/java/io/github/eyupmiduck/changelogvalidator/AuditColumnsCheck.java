@@ -53,6 +53,11 @@ public final class AuditColumnsCheck {
      */
     private static final Duration MAX_REFRESH_DRIFT = Duration.ofSeconds(1);
 
+    /**
+     * The SQL placeholders, in textual order, are: (1) the expected trigger
+     * functions array, (2) the same expected array for the membership predicate,
+     * and (3) the schema names array. Keep the bindings in step with the query.
+     */
     private static final String VIOLATION_QUERY = """
             SELECT n.nspname AS schema_name,
                    c.relname AS table_name,
@@ -140,7 +145,7 @@ public final class AuditColumnsCheck {
      * @return the violations, ordered by schema and table
      * @throws SQLException             if the catalog cannot be read
      * @throws IllegalArgumentException if a schema is missing, or a schema or
-     *                                  expected function name is blank
+     *                                  expected function name is blank or malformed
      */
     public static List<Violation> findViolations(Connection connection, Collection<String> schemas,
                                                  Collection<String> expectedTriggerFunctions)
@@ -150,16 +155,16 @@ public final class AuditColumnsCheck {
             throw new IllegalArgumentException("at least one schema is required");
         }
         for (String function : expectedTriggerFunctions) {
-            if (function == null || function.isBlank()) {
-                throw new IllegalArgumentException("expected trigger function names must not be blank");
-            }
+            validateExpectedTriggerFunction(function);
         }
         String[] names = schemas.toArray(String[]::new);
         String[] expected = expectedTriggerFunctions.toArray(String[]::new);
         List<Violation> violations = new ArrayList<>();
         Array schemaArray = connection.createArrayOf("text", names);
-        Array expectedArray = connection.createArrayOf("text", expected);
+        Array expectedArray = null;
+        Throwable failure = null;
         try {
+            expectedArray = connection.createArrayOf("text", expected);
             assertSchemasExist(connection, schemaArray, schemas);
             try (PreparedStatement statement = connection.prepareStatement(VIOLATION_QUERY)) {
                 // The expected-function placeholders are in the SELECT subquery,
@@ -189,11 +194,59 @@ public final class AuditColumnsCheck {
                     }
                 }
             }
+        } catch (SQLException | RuntimeException | Error e) {
+            failure = e;
+            throw e;
         } finally {
-            schemaArray.free();
-            expectedArray.free();
+            SQLException cleanupFailure = null;
+            if (expectedArray != null) {
+                try {
+                    expectedArray.free();
+                } catch (SQLException cleanup) {
+                    if (failure != null) {
+                        failure.addSuppressed(cleanup);
+                    } else {
+                        cleanupFailure = cleanup;
+                    }
+                }
+            }
+            try {
+                schemaArray.free();
+            } catch (SQLException cleanup) {
+                if (failure != null) {
+                    failure.addSuppressed(cleanup);
+                } else if (cleanupFailure != null) {
+                    cleanupFailure.addSuppressed(cleanup);
+                } else {
+                    cleanupFailure = cleanup;
+                }
+            }
+            if (failure == null && cleanupFailure != null) {
+                throw cleanupFailure;
+            }
         }
         return violations;
+    }
+
+    /**
+     * Rejects a malformed expected trigger function before querying: the
+     * configuration is a schema.function pair matched against the catalog's
+     * schema-qualified proc name.
+     */
+    private static void validateExpectedTriggerFunction(String function) {
+        if (function == null || function.isBlank()) {
+            throw new IllegalArgumentException("expected trigger function names must not be blank");
+        }
+        int dot = function.indexOf('.');
+        boolean malformed = dot <= 0 || dot != function.lastIndexOf('.')
+                || dot == function.length() - 1
+                || function.codePoints().anyMatch(Character::isWhitespace)
+                || function.indexOf('"') >= 0;
+        if (malformed) {
+            throw new IllegalArgumentException(
+                    "expected trigger function must be schema.function without whitespace or quotes: "
+                            + function);
+        }
     }
 
     /**

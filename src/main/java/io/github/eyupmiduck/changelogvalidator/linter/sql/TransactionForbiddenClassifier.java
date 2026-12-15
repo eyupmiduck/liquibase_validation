@@ -1,10 +1,12 @@
 package io.github.eyupmiduck.changelogvalidator.linter.sql;
 
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlStringLiterals;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -22,8 +24,18 @@ import java.util.regex.Pattern;
 public final class TransactionForbiddenClassifier {
 
     private static final int ALTER_TYPE_ADD_VALUE_ALLOWED_FROM = 12;
+    private static final Map<String, Pattern> GLOB_CACHE = new ConcurrentHashMap<>();
 
     private TransactionForbiddenClassifier() {
+    }
+
+    /**
+     * Mutable state carried across statements: subscriptions known to have no
+     * replication slot. A caller can pass one state through several units so an
+     * earlier statement that detaches a slot affects a later drop.
+     */
+    public static final class State {
+        private final Set<String> slotlessSubscriptions = new HashSet<>();
     }
 
     /**
@@ -51,9 +63,26 @@ public final class TransactionForbiddenClassifier {
      */
     public static List<Classification> classify(List<Token> tokens, List<SqlStatement> statements,
                                                 Integer pgVersion, Set<String> committingProcedures) {
+        return classify(tokens, statements, pgVersion, committingProcedures, new State());
+    }
+
+    /**
+     * Classifies every statement in {@code statements} by its tokens, carrying
+     * subscription-slot state in {@code state} across calls and units.
+     *
+     * @param tokens               the tokens of the SQL the statements come from
+     * @param statements           the statements
+     * @param pgVersion            the PostgreSQL major version, or null when unknown
+     * @param committingProcedures glob patterns for {@code CALL} procedures that
+     *                             commit and therefore cannot run in a transaction
+     * @param state                mutable traversal state shared by the caller
+     * @return the classifications, in statement order
+     */
+    public static List<Classification> classify(List<Token> tokens, List<SqlStatement> statements,
+                                                Integer pgVersion, Set<String> committingProcedures,
+                                                State state) {
         List<Token> nonTrivia = tokens.stream().filter(token -> !token.isTrivia()).toList();
         List<Classification> classifications = new ArrayList<>();
-        Set<String> slotlessSubscriptions = new HashSet<>();
         int from = 0;
         for (SqlStatement statement : statements) {
             while (from < nonTrivia.size() && nonTrivia.get(from).endOffset() <= statement.startOffset()) {
@@ -64,9 +93,10 @@ public final class TransactionForbiddenClassifier {
                 to++;
             }
             List<Token> statementTokens = nonTrivia.subList(from, to);
-            noteSlotlessSubscription(statementTokens, slotlessSubscriptions);
-            familyOf(statementTokens, pgVersion, committingProcedures, slotlessSubscriptions)
+            familyOf(statementTokens, pgVersion, committingProcedures,
+                    state.slotlessSubscriptions)
                     .ifPresent(family -> classifications.add(new Classification(family, statement)));
+            noteSlotlessSubscription(statementTokens, state.slotlessSubscriptions);
         }
         return List.copyOf(classifications);
     }
@@ -133,7 +163,7 @@ public final class TransactionForbiddenClassifier {
             return Optional.of(Family.CLUSTER);
         }
         if (TokenWords.startsWith(words, "ALTER", "DATABASE")
-                && TokenWords.adjacent(words, "SET", "TABLESPACE")) {
+                && TokenWords.adjacent(tokens, "SET", "TABLESPACE")) {
             return Optional.of(Family.ALTER_DATABASE_SET_TABLESPACE);
         }
         if (TokenWords.startsWith(words, "DISCARD", "ALL")) {
@@ -345,9 +375,9 @@ public final class TransactionForbiddenClassifier {
             name.append('.').append(next);
             cursor += 2;
         }
-        String normalized = name.toString().toLowerCase(Locale.ROOT);
+        String normalized = name.toString();
         for (String pattern : committingProcedures) {
-            if (globMatches(pattern.toLowerCase(Locale.ROOT), normalized)) {
+            if (globMatches(pattern, normalized)) {
                 return Optional.of(Family.CALL_COMMITTING_PROCEDURE);
             }
         }
@@ -362,7 +392,34 @@ public final class TransactionForbiddenClassifier {
         };
     }
 
-    private static boolean globMatches(String pattern, String value) {
+    private static boolean globMatches(String configuredPattern, String value) {
+        Pattern compiled = GLOB_CACHE.computeIfAbsent(configuredPattern,
+                pattern -> compileGlob(normalizePattern(pattern)));
+        return compiled.matcher(value).matches();
+    }
+
+    private static String normalizePattern(String pattern) {
+        StringBuilder normalized = new StringBuilder(pattern.length());
+        boolean quoted = false;
+        for (int i = 0; i < pattern.length(); i++) {
+            char character = pattern.charAt(i);
+            if (character == '"') {
+                if (quoted && i + 1 < pattern.length() && pattern.charAt(i + 1) == '"') {
+                    normalized.append('"');
+                    i++;
+                } else {
+                    quoted = !quoted;
+                }
+            } else if (quoted) {
+                normalized.append(character);
+            } else {
+                normalized.append(Character.toLowerCase(character));
+            }
+        }
+        return normalized.toString();
+    }
+
+    private static Pattern compileGlob(String pattern) {
         StringBuilder regex = new StringBuilder();
         for (int i = 0; i < pattern.length(); i++) {
             char character = pattern.charAt(i);
@@ -374,11 +431,16 @@ public final class TransactionForbiddenClassifier {
                 regex.append(Pattern.quote(String.valueOf(character)));
             }
         }
-        return Pattern.compile(regex.toString()).matcher(value).matches();
+        return Pattern.compile(regex.toString());
     }
 
     private static boolean clusterHasNoTable(List<Token> tokens) {
         int cursor = 1;
+        if (cursor < tokens.size()
+                && tokens.get(cursor).type() == TokenType.WORD
+                && tokens.get(cursor).matchesKeyword("VERBOSE")) {
+            cursor++;
+        }
         if (cursor < tokens.size() && isPunctuation(tokens.get(cursor), "(")) {
             int close = matchingParen(tokens, cursor);
             if (close < 0) {
@@ -398,10 +460,9 @@ public final class TransactionForbiddenClassifier {
     }
 
     private static boolean subscriptionRefresh(List<Token> tokens) {
-        List<Token> words = tokens.stream().filter(token -> token.type() == TokenType.WORD).toList();
-        for (int i = 2; i + 1 < words.size(); i++) {
-            if (words.get(i).matchesKeyword("REFRESH")
-                    && words.get(i + 1).matchesKeyword("PUBLICATION")) {
+        for (int i = 2; i + 1 < tokens.size(); i++) {
+            if (tokens.get(i).matchesKeyword("REFRESH")
+                    && tokens.get(i + 1).matchesKeyword("PUBLICATION")) {
                 return true;
             }
         }
@@ -429,33 +490,38 @@ public final class TransactionForbiddenClassifier {
         }
         List<Token> words = tokens.stream().filter(token -> token.type() == TokenType.WORD).toList();
         if (TokenWords.startsWith(words, "CREATE", "SUBSCRIPTION")) {
-            Options options = options(tokens);
-            if (options.isNone("slot_name")) {
-                String name = subscriptionName(tokens, false);
-                if (name != null) {
+            String name = subscriptionName(tokens, false);
+            if (name != null) {
+                if (createsSlot(tokens)) {
+                    slotless.remove(name);
+                } else {
                     slotless.add(name);
                 }
+            }
+            return;
+        }
+        if (TokenWords.startsWith(words, "DROP", "SUBSCRIPTION")) {
+            String name = subscriptionName(tokens, true);
+            if (name != null) {
+                slotless.remove(name);
             }
             return;
         }
         if (!TokenWords.startsWith(words, "ALTER", "SUBSCRIPTION")) {
             return;
         }
-        List<Token> rest = tokens;
-        boolean slotNone = false;
-        for (int i = 0; i + 2 < rest.size(); i++) {
-            if (rest.get(i).matchesKeyword("SLOT_NAME")
-                    && isEquals(rest.get(i + 1))
-                    && rest.get(i + 2).matchesKeyword("NONE")) {
-                slotNone = true;
-                break;
-            }
+        Options options = options(tokens);
+        if (!options.hasSlotName()) {
+            return;
         }
-        if (slotNone) {
-            String name = subscriptionName(tokens, false);
-            if (name != null) {
-                slotless.add(name);
-            }
+        String name = subscriptionName(tokens, false);
+        if (name == null) {
+            return;
+        }
+        if (options.isNone("slot_name")) {
+            slotless.add(name);
+        } else {
+            slotless.remove(name);
         }
     }
 
@@ -471,20 +537,22 @@ public final class TransactionForbiddenClassifier {
     }
 
     private static Options options(List<Token> tokens) {
-        boolean has = false;
         boolean connectFalse = false;
         boolean createSlotFalse = false;
         boolean slotNameNone = false;
+        boolean slotNamePresent = false;
         boolean refreshFalse = false;
         for (int i = 0; i + 1 < tokens.size(); i++) {
-            if (!tokens.get(i).matchesKeyword("WITH") || !isPunctuation(tokens.get(i + 1), "(")) {
+            boolean optionList = (tokens.get(i).matchesKeyword("WITH")
+                    || tokens.get(i).matchesKeyword("SET"))
+                    && isPunctuation(tokens.get(i + 1), "(");
+            if (!optionList) {
                 continue;
             }
             int close = matchingParen(tokens, i + 1);
             if (close < 0) {
                 break;
             }
-            has = true;
             List<Token> inner = tokens.subList(i + 2, close);
             for (int j = 0; j < inner.size(); j++) {
                 Token key = inner.get(j);
@@ -494,34 +562,58 @@ public final class TransactionForbiddenClassifier {
                 String name = (key.type() == TokenType.WORD
                         ? key.text() : key.identifier()).toLowerCase(Locale.ROOT);
                 int valueIndex = j + 1;
-                if (valueIndex < inner.size() && isPunctuation(inner.get(valueIndex), "=")) {
-                    valueIndex++;
-                } else if (valueIndex < inner.size() && inner.get(valueIndex).type() == TokenType.OPERATOR
+                if (valueIndex < inner.size() && inner.get(valueIndex).type() == TokenType.OPERATOR
                         && inner.get(valueIndex).text().equals("=")) {
                     valueIndex++;
                 }
                 Token value = valueIndex < inner.size() ? inner.get(valueIndex) : null;
-                boolean falseValue = value != null
-                        && (value.matchesKeyword("FALSE") || value.matchesKeyword("OFF")
-                        || value.matchesKeyword("NO")
-                        || (value.type() == TokenType.NUMBER && value.text().equals("0")));
-                boolean noneValue = value != null && value.matchesKeyword("NONE");
+                boolean falseValue = isFalseValue(value);
+                boolean noneValue = isNoneValue(value);
                 switch (name) {
                     case "connect" -> connectFalse |= falseValue;
                     case "create_slot" -> createSlotFalse |= falseValue;
-                    case "slot_name" -> slotNameNone |= noneValue;
+                    case "slot_name" -> {
+                        slotNamePresent = true;
+                        slotNameNone |= noneValue;
+                    }
                     case "refresh" -> refreshFalse |= falseValue;
                     default -> {
                     }
                 }
                 j = valueIndex;
             }
+            i = close;
         }
-        return new Options(has, connectFalse, createSlotFalse, slotNameNone, refreshFalse);
+        return new Options(connectFalse, createSlotFalse, slotNameNone, slotNamePresent, refreshFalse);
     }
 
-    private static boolean isEquals(Token token) {
-        return isPunctuation(token, "=") || (token.type() == TokenType.OPERATOR && token.text().equals("="));
+    private static boolean isFalseValue(Token value) {
+        if (value == null) {
+            return false;
+        }
+        if (value.matchesKeyword("FALSE") || value.matchesKeyword("OFF")
+                || value.matchesKeyword("NO")
+                || (value.type() == TokenType.NUMBER && value.text().equals("0"))) {
+            return true;
+        }
+        String literal = SqlStringLiterals.literalValue(value);
+        if (literal == null) {
+            return false;
+        }
+        String normalized = literal.strip().toLowerCase(Locale.ROOT);
+        return normalized.equals("false") || normalized.equals("off")
+                || normalized.equals("no") || normalized.equals("0");
+    }
+
+    private static boolean isNoneValue(Token value) {
+        if (value == null) {
+            return false;
+        }
+        if (value.matchesKeyword("NONE")) {
+            return true;
+        }
+        String literal = SqlStringLiterals.literalValue(value);
+        return literal != null && literal.strip().equalsIgnoreCase("none");
     }
 
     private static boolean isPunctuation(Token token, String punctuation) {
@@ -673,12 +765,8 @@ public final class TransactionForbiddenClassifier {
         CALL_COMMITTING_PROCEDURE
     }
 
-    private record Options(boolean has, boolean connectFalse, boolean createSlotFalse,
-                           boolean slotNameNone, boolean refreshFalse) {
-        private static Options empty() {
-            return new Options(false, false, false, false, false);
-        }
-
+    private record Options(boolean connectFalse, boolean createSlotFalse,
+                           boolean slotNameNone, boolean slotNamePresent, boolean refreshFalse) {
         private boolean isFalse(String option) {
             return switch (option) {
                 case "connect" -> connectFalse;
@@ -690,6 +778,10 @@ public final class TransactionForbiddenClassifier {
 
         private boolean isNone(String option) {
             return "slot_name".equals(option) && slotNameNone;
+        }
+
+        private boolean hasSlotName() {
+            return slotNamePresent;
         }
     }
 

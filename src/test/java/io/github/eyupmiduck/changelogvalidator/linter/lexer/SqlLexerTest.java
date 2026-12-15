@@ -264,6 +264,19 @@ class SqlLexerTest {
     }
 
     /**
+     * U+FEFF is horizontal whitespace for directive recognition, so a BOM before
+     * a line or between {@code --} and the directive word does not hide a
+     * formatted-SQL directive.
+     */
+    @Test
+    void acceptsBomAsDirectiveWhitespace() {
+        for (String sql : List.of("\uFEFF--changeset me:1", "--\uFEFFchangeset me:1")) {
+            List<Token> tokens = SqlLexer.tokenize(sql);
+            assertTrue(tokens.stream().anyMatch(token -> token.type() == TokenType.DIRECTIVE), sql);
+        }
+    }
+
+    /**
      * A directive marker is only a DIRECTIVE at the start of a line; in a
      * trailing comment it is ordinary commentary.
      */

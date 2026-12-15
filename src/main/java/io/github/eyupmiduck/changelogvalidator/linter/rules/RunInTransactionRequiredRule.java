@@ -82,12 +82,13 @@ public final class RunInTransactionRequiredRule implements Rule {
     }
 
     private void collect(List<SqlUnit> units, List<Violation> violations) {
+        TransactionForbiddenClassifier.State state = new TransactionForbiddenClassifier.State();
         for (SqlUnit unit : units) {
             if (!RuleSupport.appliesToPostgres(unit)) {
                 continue;
             }
             for (Classification classification : TransactionForbiddenClassifier.classify(
-                    unit.tokens(), unit.commands(), pgVersion, committingProcedures)) {
+                    unit.tokens(), unit.commands(), pgVersion, committingProcedures, state)) {
                 Token token = RuleSupport.firstToken(unit, classification.statement());
                 String statement = RuleSupport.display(classification.family());
                 violations.add(new Violation(

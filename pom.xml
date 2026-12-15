@@ -59,6 +59,10 @@
              `tests` classifier jar (test classes excluded). -->
         <harness.coverage.line.min>0.80</harness.coverage.line.min>
         <harness.coverage.branch.min>0.70</harness.coverage.branch.min>
+        <!-- Skipping tests also disables JaCoCo and the harness coverage gate;
+             an explicit -Djacoco.skip=true disables them independently. -->
+        <skipTests>false</skipTests>
+        <jacoco.skip>${skipTests}</jacoco.skip>
     </properties>
 
     <dependencyManagement>
@@ -377,7 +381,7 @@
                                 <rule>
                                     <element>PACKAGE</element>
                                     <includes>
-                                        <include>io.github.eyupmiduck.changelogvalidator.linter.lexer</include>
+                                        <include>io/github/eyupmiduck/changelogvalidator/linter/lexer</include>
                                     </includes>
                                     <limits>
                                         <limit>
@@ -390,7 +394,7 @@
                                 <rule>
                                     <element>PACKAGE</element>
                                     <includes>
-                                        <include>io.github.eyupmiduck.changelogvalidator.linter.sql</include>
+                                        <include>io/github/eyupmiduck/changelogvalidator/linter/sql</include>
                                     </includes>
                                     <limits>
                                         <limit>
@@ -403,7 +407,7 @@
                                 <rule>
                                     <element>PACKAGE</element>
                                     <includes>
-                                        <include>io.github.eyupmiduck.changelogvalidator.linter.rules</include>
+                                        <include>io/github/eyupmiduck/changelogvalidator/linter/rules</include>
                                     </includes>
                                     <limits>
                                         <limit>
@@ -433,6 +437,7 @@
                             <goal>java</goal>
                         </goals>
                         <configuration>
+                            <skip>${jacoco.skip}</skip>
                             <mainClass>io.github.eyupmiduck.changelogvalidator.build.HarnessCoverageGate</mainClass>
                             <classpathScope>test</classpathScope>
                             <arguments>
@@ -501,7 +506,7 @@
                 <executions>
                     <execution>
                         <id>resolve-api-baseline</id>
-                        <phase>generate-resources</phase>
+                        <phase>verify</phase>
                         <goals>
                             <goal>copy</goal>
                         </goals>
@@ -766,6 +771,7 @@
                                 <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireRollbackRuleTest
                                 </param>
                             </targetTests>
+                            <threads>2</threads>
                             <outputFormats>
                                 <param>HTML</param>
                                 <param>XML</param>

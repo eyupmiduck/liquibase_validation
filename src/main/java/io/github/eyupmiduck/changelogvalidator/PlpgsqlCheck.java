@@ -1,6 +1,9 @@
 package io.github.eyupmiduck.changelogvalidator;
 
 import io.github.eyupmiduck.changelogvalidator.linter.config.YamlDocuments;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import org.yaml.snakeyaml.error.YAMLException;
 
 import java.io.IOException;
@@ -84,6 +87,13 @@ public final class PlpgsqlCheck {
                     WHERE n.nspname = ANY (?)
                         AND p.prokind IN ('f', 'p')
                         AND l.lanname = 'plpgsql'
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM pg_catalog.pg_depend AS d
+                            WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                              AND d.objid = p.oid
+                              AND d.deptype = 'e'
+                        )
                     ORDER BY 1, 2, 3
                     """)) {
                 statement.setArray(1, schemaArray);
@@ -176,14 +186,13 @@ public final class PlpgsqlCheck {
     private static List<Finding> pragmaFindings(Connection connection, Array schemaArray) throws SQLException {
         List<Finding> findings = new ArrayList<>();
         try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT n.nspname, p.proname
+                SELECT n.nspname, p.proname, p.prosrc
                 FROM pg_catalog.pg_proc AS p
                 JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
                 JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
                 WHERE n.nspname = ANY (?)
                   AND p.prokind IN ('f', 'p')
                   AND l.lanname = 'plpgsql'
-                  AND p.prosrc LIKE '%plpgsql_check_pragma%'
                   AND NOT EXISTS (
                       SELECT 1
                       FROM pg_catalog.pg_depend AS d
@@ -196,6 +205,9 @@ public final class PlpgsqlCheck {
             statement.setArray(1, schemaArray);
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
+                    if (!callsPragma(resultSet.getString(3))) {
+                        continue;
+                    }
                     findings.add(new Finding(resultSet.getString(1), resultSet.getString(2), -1,
                             "error", null,
                             "routine calls plpgsql_check_pragma, which can bypass the allow-list"));
@@ -203,6 +215,42 @@ public final class PlpgsqlCheck {
             }
         }
         return findings;
+    }
+
+    /**
+     * Returns whether a routine body contains an executable call to
+     * {@code plpgsql_check_pragma}. Tokenizing ignores comments and string
+     * literals, and keyword matching is case-insensitive, so neither a comment
+     * mentioning the name nor an differently-cased call can fool the guard.
+     */
+    private static boolean callsPragma(String body) {
+        if (body == null || body.isEmpty()) {
+            return false;
+        }
+        List<Token> tokens = SqlLexer.tokenize(body);
+        for (int i = 0; i < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (token.isTrivia()) {
+                continue;
+            }
+            boolean named = (token.type() == TokenType.WORD && token.matchesKeyword("plpgsql_check_pragma"))
+                    || (token.type() == TokenType.QUOTED_IDENTIFIER
+                    && "plpgsql_check_pragma".equals(token.identifier()));
+            if (!named) {
+                continue;
+            }
+            for (int next = i + 1; next < tokens.size(); next++) {
+                Token candidate = tokens.get(next);
+                if (candidate.isTrivia()) {
+                    continue;
+                }
+                if (candidate.type() == TokenType.PUNCTUATION && candidate.text().equals("(")) {
+                    return true;
+                }
+                break;
+            }
+        }
+        return false;
     }
 
     /**

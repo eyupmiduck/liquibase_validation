@@ -100,9 +100,10 @@ public final class PreferSingleStatementRule implements Rule {
         if (statementCount <= 1) {
             return;
         }
+        TransactionForbiddenClassifier.State state = new TransactionForbiddenClassifier.State();
         for (SqlUnit unit : applicable) {
             if (!TransactionForbiddenClassifier.classify(unit.tokens(), unit.commands(), pgVersion,
-                    committingProcedures).isEmpty()) {
+                    committingProcedures, state).isEmpty()) {
                 // The single-statement error rule covers a transaction-forbidden
                 // statement; do not also warn about it here.
                 return;

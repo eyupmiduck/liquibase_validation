@@ -104,18 +104,28 @@ public final class SchemaLayeringCheck {
                         List<Token> signature = tokens(
                                 rows.getString("arguments") + " " + rows.getString("result"));
                         int index = schemas.indexOf(fromSchema);
-                        for (int higher = 0; higher < index; higher++) {
-                            String toSchema = schemas.get(higher);
-                            for (String object : references(body, toSchema)) {
-                                found.add(new Reference(fromSchema, routine, toSchema, object));
-                            }
-                            for (String object : references(signature, toSchema)) {
-                                found.add(new Reference(fromSchema, routine, toSchema, object));
-                            }
-                            Array proconfig = rows.getArray("proconfig");
+                        Array proconfig = rows.getArray("proconfig");
+                        try {
                             String[] settings = proconfig == null ? null : (String[]) proconfig.getArray();
-                            if (searchPathNames(settings, toSchema)) {
-                                found.add(new Reference(fromSchema, routine, toSchema, null));
+                            for (int higher = 0; higher < index; higher++) {
+                                String toSchema = schemas.get(higher);
+                                for (String object : references(body, toSchema)) {
+                                    found.add(new Reference(fromSchema, routine, toSchema, object));
+                                }
+                                for (String object : references(signature, toSchema)) {
+                                    found.add(new Reference(fromSchema, routine, toSchema, object));
+                                }
+                                if (searchPathNames(settings, toSchema)) {
+                                    found.add(new Reference(fromSchema, routine, toSchema, null));
+                                }
+                            }
+                        } finally {
+                            if (proconfig != null) {
+                                try {
+                                    proconfig.free();
+                                } catch (SQLException ignored) {
+                                    // A cleanup failure must not mask the catalog read error.
+                                }
                             }
                         }
                     }
@@ -163,7 +173,7 @@ public final class SchemaLayeringCheck {
         for (String setting : proconfig) {
             if (setting != null && setting.startsWith("search_path=")) {
                 for (String element : splitSearchPath(setting.substring("search_path=".length()))) {
-                    if (element.equalsIgnoreCase(schema)) {
+                    if (element.equals(schema)) {
                         return true;
                     }
                 }
@@ -222,10 +232,21 @@ public final class SchemaLayeringCheck {
                 JOIN pg_catalog.pg_namespace AS dep_n ON dep_n.oid = c.relnamespace
                 JOIN pg_catalog.pg_proc AS p ON p.oid = tg.tgfoid
                 JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = p.pronamespace
-                WHERE NOT tg.tgisinternal AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
-                
+                WHERE NOT tg.tgisinternal
+                  AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = c.oid AND ext.deptype = 'e'
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_trigger'::pg_catalog.regclass
+                        AND ext.objid = tg.oid AND ext.deptype = 'e'
+                  )
+
                 UNION
-                
+
                 SELECT dep_n.nspname, c.relname || '.' || a.attname,
                        ref_n.nspname, p.proname
                 FROM pg_catalog.pg_attrdef AS ad
@@ -237,12 +258,18 @@ public final class SchemaLayeringCheck {
                     ON d.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass
                         AND d.objid = ad.oid
                         AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND d.deptype = 'n'
                 JOIN pg_catalog.pg_proc AS p ON p.oid = d.refobjid
                 JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = p.pronamespace
                 WHERE dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
-                
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = c.oid AND ext.deptype = 'e'
+                  )
+
                 UNION
-                
+
                 SELECT dep_n.nspname, c.relname || '.' || a.attname,
                        ref_n.nspname, t.typname
                 FROM pg_catalog.pg_attribute AS a
@@ -252,9 +279,14 @@ public final class SchemaLayeringCheck {
                 JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = t.typnamespace
                 WHERE a.attnum > 0 AND NOT a.attisdropped
                   AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
-                
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = c.oid AND ext.deptype = 'e'
+                  )
+
                 UNION
-                
+
                 SELECT dep_n.nspname, v.relname, ref_n.nspname, ref_c.relname
                 FROM pg_catalog.pg_rewrite AS r
                 JOIN pg_catalog.pg_class AS v ON v.oid = r.ev_class
@@ -263,12 +295,38 @@ public final class SchemaLayeringCheck {
                     ON d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
                         AND d.objid = r.oid
                         AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND d.deptype = 'n'
                 JOIN pg_catalog.pg_class AS ref_c ON ref_c.oid = d.refobjid
                 JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = ref_c.relnamespace
                 WHERE dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
-                
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = v.oid AND ext.deptype = 'e'
+                  )
+
                 UNION
-                
+
+                SELECT dep_n.nspname, v.relname, ref_n.nspname, ref_p.proname
+                FROM pg_catalog.pg_rewrite AS r
+                JOIN pg_catalog.pg_class AS v ON v.oid = r.ev_class
+                JOIN pg_catalog.pg_namespace AS dep_n ON dep_n.oid = v.relnamespace
+                JOIN pg_catalog.pg_depend AS d
+                    ON d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
+                        AND d.objid = r.oid
+                        AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND d.deptype = 'n'
+                JOIN pg_catalog.pg_proc AS ref_p ON ref_p.oid = d.refobjid
+                JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = ref_p.pronamespace
+                WHERE dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = v.oid AND ext.deptype = 'e'
+                  )
+
+                UNION
+
                 SELECT dep_n.nspname, dep_p.proname, ref_n.nspname, ref_p.proname
                 FROM pg_catalog.pg_depend AS d
                 JOIN pg_catalog.pg_proc AS dep_p
@@ -279,10 +337,59 @@ public final class SchemaLayeringCheck {
                     ON d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
                         AND ref_p.oid = d.refobjid
                 JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = ref_p.pronamespace
-                WHERE d.deptype <> 'e' AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                WHERE d.deptype = 'n'
+                  AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND ext.objid = dep_p.oid AND ext.deptype = 'e'
+                  )
+
+                UNION
+
+                SELECT dep_n.nspname,
+                       COALESCE(c.relname, t.typname) || '.' || con.conname,
+                       ref_n.nspname,
+                       COALESCE(ref_p.proname, ref_c.relname)
+                FROM pg_catalog.pg_constraint AS con
+                LEFT JOIN pg_catalog.pg_class AS c ON c.oid = con.conrelid
+                LEFT JOIN pg_catalog.pg_type AS t ON t.oid = con.contypid
+                JOIN pg_catalog.pg_namespace AS dep_n
+                    ON dep_n.oid = COALESCE(c.relnamespace, t.typnamespace)
+                JOIN pg_catalog.pg_depend AS d
+                    ON d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass
+                        AND d.objid = con.oid AND d.deptype = 'n'
+                LEFT JOIN pg_catalog.pg_proc AS ref_p
+                    ON d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND ref_p.oid = d.refobjid
+                LEFT JOIN pg_catalog.pg_class AS ref_c
+                    ON d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ref_c.oid = d.refobjid
+                JOIN pg_catalog.pg_namespace AS ref_n
+                    ON ref_n.oid = COALESCE(ref_p.pronamespace, ref_c.relnamespace)
+                WHERE (ref_p.oid IS NOT NULL OR ref_c.oid IS NOT NULL)
+                  AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass
+                        AND ext.objid = con.oid AND ext.deptype = 'e'
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = c.oid AND ext.deptype = 'e'
+                  )
+
+                ORDER BY 1, 2, 3, 4
                 """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            for (int parameter = 1; parameter <= 10; parameter++) {
+            int placeholders = 0;
+            for (int i = 0; i < sql.length(); i++) {
+                if (sql.charAt(i) == '?') {
+                    placeholders++;
+                }
+            }
+            for (int parameter = 1; parameter <= placeholders; parameter++) {
                 statement.setArray(parameter, schemaArray);
             }
             try (ResultSet rows = statement.executeQuery()) {

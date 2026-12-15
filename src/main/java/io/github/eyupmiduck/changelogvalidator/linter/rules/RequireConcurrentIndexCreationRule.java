@@ -98,8 +98,9 @@ public final class RequireConcurrentIndexCreationRule implements Rule {
                         "ALTER TABLE ... ADD " + constraint,
                         "ADD " + constraint + " builds an index without CONCURRENTLY on " + candidate.table()
                                 + ", blocking writes while it builds",
-                        "Create a " + constraint + " index CONCURRENTLY first, then add the constraint"
-                                + " USING INDEX in a separate changeset.",
+                        "Create a UNIQUE index CONCURRENTLY in a runInTransaction=\"false\" changeset,"
+                                + " then add the " + constraint + " constraint with USING INDEX"
+                                + " in a separate changeset.",
                         candidate.unit().file(), candidate.token().line(), candidate.token().column()));
             }
         }
@@ -107,11 +108,13 @@ public final class RequireConcurrentIndexCreationRule implements Rule {
 
     @Override
     public String description() {
-        return "a `CREATE [UNIQUE] INDEX` on a table not created in the same changeset";
+        return "a `CREATE [UNIQUE] INDEX` on a table not created in the same changeset,"
+                + " or an `ALTER TABLE ... ADD UNIQUE`/`ADD PRIMARY KEY` without `USING INDEX`";
     }
 
     @Override
     public String help() {
-        return "Use `CREATE INDEX CONCURRENTLY` in a `runInTransaction=\"false\"` changeset.";
+        return "Use `CREATE INDEX CONCURRENTLY` in a `runInTransaction=\"false\"` changeset,"
+                + " then add a constraint with `USING INDEX`.";
     }
 }
