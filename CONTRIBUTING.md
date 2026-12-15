@@ -107,15 +107,15 @@ The `tests` classifier is compiled against these versions, and test-scope
 dependencies are not transitive, so consumers must declare compatible versions
 in their own test scope (and keep them in step with the consumer POM):
 
-| Dependency | Version |
-|------------|---------|
-| JDK (release) | 25 |
-| JUnit (BOM) | 6.1.3 |
-| Testcontainers (BOM, `testcontainers-postgresql`) | 2.0.5 |
-| jOOQ | 3.21.10 |
-| Liquibase (`liquibase-core`) | 5.0.4 |
-| PostgreSQL JDBC driver | 42.7.15 |
-| SnakeYAML (main runtime dependency) | 2.7 |
+| Dependency                                        | Version |
+|---------------------------------------------------|---------|
+| JDK (release)                                     | 25      |
+| JUnit (BOM)                                       | 6.1.3   |
+| Testcontainers (BOM, `testcontainers-postgresql`) | 2.0.5   |
+| jOOQ                                              | 3.21.10 |
+| Liquibase (`liquibase-core`)                      | 5.0.4   |
+| PostgreSQL JDBC driver                            | 42.7.15 |
+| SnakeYAML (main runtime dependency)               | 2.7     |
 
 ## Branches and commits
 

@@ -18,6 +18,14 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class PostgresTestBaseTest extends PostgresTestBase {
 
+    private static int digits(String value) {
+        int end = 0;
+        while (end < value.length() && Character.isDigit(value.charAt(end))) {
+            end++;
+        }
+        return end;
+    }
+
     /**
      * Administrative identifiers are quoted and embedded quotes are doubled.
      */
@@ -40,14 +48,6 @@ class PostgresTestBaseTest extends PostgresTestBase {
 
         assertEquals(expected, actual,
                 () -> "server version does not match postgres.image=" + postgresImage());
-    }
-
-    private static int digits(String value) {
-        int end = 0;
-        while (end < value.length() && Character.isDigit(value.charAt(end))) {
-            end++;
-        }
-        return end;
     }
 
     /**
@@ -119,55 +119,6 @@ class PostgresTestBaseTest extends PostgresTestBase {
                 "the placeholder template fixture must not inherit the round-trip schema");
         assertEquals(0, placeholder.containerEvents().failed().count(),
                 "the placeholder template should prepare");
-    }
-
-    /**
-     * A test class with the same database name as {@link PostgresTestBaseTest}
-     * but the round-trip master changelog.
-     */
-    static class RoundTripMasterFixture extends PostgresTestBase {
-
-        private static final ProjectProfile PROFILE = ProjectProfile.builder(
-                        new Configuration("test", "test", "test", "test", "test",
-                                DEFAULT_POSTGRES_IMAGE,
-                                "db/changelog-roundtrip/db.changelog-master.xml",
-                                "databasechangelog", "databasechangeloglock", null, null))
-                .managedSchemas("roundtrip_app")
-                .build();
-
-        @Override
-        protected ProjectProfile projectProfile() {
-            return PROFILE;
-        }
-
-        @Test
-        void templateWasBuiltFromTheRoundTripChangelog() {
-            assertTrue(relationExists("roundtrip_app", "widget"));
-        }
-    }
-
-    /**
-     * A test class with the same database name but the placeholder master, which
-     * must not see the round-trip schema.
-     */
-    static class PlaceholderMasterFixture extends PostgresTestBase {
-
-        private static final ProjectProfile PROFILE = ProjectProfile.builder(
-                        new Configuration("test", "test", "test", "test", "test",
-                                DEFAULT_POSTGRES_IMAGE, ChangelogTestSupport.MASTER_RESOURCE,
-                                "databasechangelog", "databasechangeloglock", null, null))
-                .managedSchemas(PUBLIC_SCHEMA)
-                .build();
-
-        @Override
-        protected ProjectProfile projectProfile() {
-            return PROFILE;
-        }
-
-        @Test
-        void templateDoesNotContainAnotherConfigurationsSchema() {
-            assertFalse(relationExists("roundtrip_app", "widget"));
-        }
     }
 
     /**
@@ -321,6 +272,55 @@ class PostgresTestBaseTest extends PostgresTestBase {
             assertTrue(hasColumn(PUBLIC_SCHEMA, "probe_run_lock", "added"));
         } finally {
             dropTestTable("probe_run_lock");
+        }
+    }
+
+    /**
+     * A test class with the same database name as {@link PostgresTestBaseTest}
+     * but the round-trip master changelog.
+     */
+    static class RoundTripMasterFixture extends PostgresTestBase {
+
+        private static final ProjectProfile PROFILE = ProjectProfile.builder(
+                        new Configuration("test", "test", "test", "test", "test",
+                                DEFAULT_POSTGRES_IMAGE,
+                                "db/changelog-roundtrip/db.changelog-master.xml",
+                                "databasechangelog", "databasechangeloglock", null, null))
+                .managedSchemas("roundtrip_app")
+                .build();
+
+        @Override
+        protected ProjectProfile projectProfile() {
+            return PROFILE;
+        }
+
+        @Test
+        void templateWasBuiltFromTheRoundTripChangelog() {
+            assertTrue(relationExists("roundtrip_app", "widget"));
+        }
+    }
+
+    /**
+     * A test class with the same database name but the placeholder master, which
+     * must not see the round-trip schema.
+     */
+    static class PlaceholderMasterFixture extends PostgresTestBase {
+
+        private static final ProjectProfile PROFILE = ProjectProfile.builder(
+                        new Configuration("test", "test", "test", "test", "test",
+                                DEFAULT_POSTGRES_IMAGE, ChangelogTestSupport.MASTER_RESOURCE,
+                                "databasechangelog", "databasechangeloglock", null, null))
+                .managedSchemas(PUBLIC_SCHEMA)
+                .build();
+
+        @Override
+        protected ProjectProfile projectProfile() {
+            return PROFILE;
+        }
+
+        @Test
+        void templateDoesNotContainAnotherConfigurationsSchema() {
+            assertFalse(relationExists("roundtrip_app", "widget"));
         }
     }
 }

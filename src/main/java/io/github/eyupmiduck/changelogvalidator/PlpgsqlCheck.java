@@ -233,7 +233,7 @@ public final class PlpgsqlCheck {
      * @param connection an open connection to the database
      * @param schemas    the schemas whose routines are counted
      * @return the number of PL/pgSQL functions and procedures, including
-     *         unattached trigger functions and excluding extension-owned routines
+     * unattached trigger functions and excluding extension-owned routines
      * @throws SQLException             if the catalog cannot be read
      * @throws IllegalArgumentException if {@code schemas} is empty or names a
      *                                  schema that does not exist

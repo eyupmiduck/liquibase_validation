@@ -128,23 +128,6 @@ public final class XmlDocuments {
         return lines;
     }
 
-    /**
-     * The position immediately after an element start tag.
-     *
-     * @param line   the one-based line of the character after the tag
-     * @param column the one-based column of the character after the tag
-     */
-    public record StartTag(int line, int column) {
-        /**
-         * Validates the position is one-based.
-         */
-        public StartTag {
-            if (line < 1 || column < 1) {
-                throw new IllegalArgumentException("line and column must be one-based");
-            }
-        }
-    }
-
     private static XMLReader hardenedReader(SAXParserFactory factory) {
         try {
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
@@ -161,6 +144,23 @@ public final class XmlDocuments {
             return parser.getXMLReader();
         } catch (SAXException | ParserConfigurationException | IllegalArgumentException e) {
             throw new IllegalStateException("failed to configure the XML parser", e);
+        }
+    }
+
+    /**
+     * The position immediately after an element start tag.
+     *
+     * @param line   the one-based line of the character after the tag
+     * @param column the one-based column of the character after the tag
+     */
+    public record StartTag(int line, int column) {
+        /**
+         * Validates the position is one-based.
+         */
+        public StartTag {
+            if (line < 1 || column < 1) {
+                throw new IllegalArgumentException("line and column must be one-based");
+            }
         }
     }
 

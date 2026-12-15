@@ -63,7 +63,7 @@ class DoBodiesTest {
     void ignoresNonDoStatementsAndRoutineBodies() {
         assertTrue(DoBodies.find(List.of(unit("SELECT do FROM t;"))).isEmpty());
         assertTrue(DoBodies.find(List.of(unit(
-                "CREATE FUNCTION f() RETURNS void AS $$ BEGIN DO $$ BEGIN NULL; END $$; END; $$ LANGUAGE plpgsql;")))
+                        "CREATE FUNCTION f() RETURNS void AS $$ BEGIN DO $$ BEGIN NULL; END $$; END; $$ LANGUAGE plpgsql;")))
                 .isEmpty());
     }
 }

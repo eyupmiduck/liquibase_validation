@@ -83,7 +83,7 @@ public record SqlSource(Kind kind, Path path, String text, boolean splitStatemen
      * @param text            the inline SQL for inline sources, otherwise null
      * @param splitStatements whether Liquibase splits the SQL into statements
      * @param endDelimiter    the explicit statement delimiter, or {@code null} for
- *                        Liquibase's implicit default
+     *                        Liquibase's implicit default
      * @param stripComments   whether Liquibase removes comments
      * @param dbms            the source-level dbms restriction, or null
      */

@@ -49,6 +49,13 @@ class ContractNegativeSelfTest {
                 () -> fixture.getSimpleName() + " should fail with '" + messagePart + "', got: " + failures);
     }
 
+    private static ProjectProfile schemaProfile(String... schemas) {
+        return ProjectProfile.builder(RehearsalFixture.CONFIGURATION)
+                .managedSchemas(schemas)
+                .routineSchemas(schemas)
+                .build();
+    }
+
     /**
      * A changeset without its matching rollback file fails the layout contract.
      */
@@ -163,13 +170,6 @@ class ContractNegativeSelfTest {
     @Test
     void privilegeContractFailsOnAPublicGrant() {
         assertFails(BadPrivilegeContract.class, "PUBLIC grant");
-    }
-
-    private static ProjectProfile schemaProfile(String... schemas) {
-        return ProjectProfile.builder(RehearsalFixture.CONFIGURATION)
-                .managedSchemas(schemas)
-                .routineSchemas(schemas)
-                .build();
     }
 
     static class BadAuditColumnsContract extends AuditColumnsContract {

@@ -20,10 +20,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Golden lint suite over the vendored consumer changelogs.
@@ -41,22 +38,6 @@ class ConsumerCorpusGoldenTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String UPDATE_PROPERTY = "updateConsumerCorpusGolden";
     private static final Path GOLDEN = Path.of("src/test/resources/consumer-corpus/golden-findings.json");
-
-    /**
-     * The dml_utils consumer corpus produces exactly the golden findings.
-     */
-    @Test
-    void dmlUtilsCorpusMatchesGoldenFindings() throws Exception {
-        assertConsumerCorpusMatchesGolden("dml_utils");
-    }
-
-    /**
-     * The ddl_utils consumer corpus produces exactly the golden findings.
-     */
-    @Test
-    void ddlUtilsCorpusMatchesGoldenFindings() throws Exception {
-        assertConsumerCorpusMatchesGolden("ddl_utils");
-    }
 
     private static void assertConsumerCorpusMatchesGolden(String consumer) throws Exception {
         Path corpus = corpusDirectory().resolve(consumer);
@@ -129,5 +110,21 @@ class ConsumerCorpusGoldenTest {
                 ? normalizedRoot.relativize(normalized).toString()
                 : normalized.toString();
         return relative.replace(File.separatorChar, '/');
+    }
+
+    /**
+     * The dml_utils consumer corpus produces exactly the golden findings.
+     */
+    @Test
+    void dmlUtilsCorpusMatchesGoldenFindings() throws Exception {
+        assertConsumerCorpusMatchesGolden("dml_utils");
+    }
+
+    /**
+     * The ddl_utils consumer corpus produces exactly the golden findings.
+     */
+    @Test
+    void ddlUtilsCorpusMatchesGoldenFindings() throws Exception {
+        assertConsumerCorpusMatchesGolden("ddl_utils");
     }
 }

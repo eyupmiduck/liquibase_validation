@@ -1,6 +1,5 @@
 package io.github.eyupmiduck.changelogvalidator;
 
-import io.github.eyupmiduck.changelogvalidator.testing.PostgresTestBase;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;

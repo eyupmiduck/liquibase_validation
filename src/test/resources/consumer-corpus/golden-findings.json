@@ -1,684 +1,822 @@
 {
-  "dml_utils" : [ {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_boundaries.sql",
-    "line" : 6,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_boundaries.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_boundaries.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_boundaries.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_boundaries.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_boundaries.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_boundaries.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_boundaries.sql",
-    "line" : 13,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_errors.sql",
-    "line" : 6,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_errors.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_errors.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_errors.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_errors.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 6,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 13,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 14,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 15,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 16,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 17,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 18,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 19,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_leaves.sql",
-    "line" : 20,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 6,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 13,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 14,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 15,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 16,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 17,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 18,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 19,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 20,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 21,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 22,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 23,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 24,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 25,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 26,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 27,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_progress.sql",
-    "line" : 28,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 6,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 13,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 14,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 15,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 16,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 17,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 18,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 19,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 20,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 21,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 22,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 23,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 24,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 25,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 26,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 27,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 28,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 29,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils/migration_run_summary.sql",
-    "line" : 30,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/leaf_partitions.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/leaf_partitions.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/leaf_partitions.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/leaf_partitions.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/leaf_partitions.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/leaf_partitions.sql",
-    "line" : 13,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
-    "line" : 13,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
-    "line" : 13,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_leaf_indexes.sql",
-    "line" : 6,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_leaf_indexes.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/ordered_key_leaf_indexes.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/primary_key_attributes.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/primary_key_attributes.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/primary_key_attributes.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/primary_key_attributes.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/dml_utils_lib/primary_key_attributes.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  } ],
-  "ddl_utils" : [ {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/explain_lock_settings.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/explain_lock_settings.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/explain_lock_settings.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/explain_lock_settings.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/explain_lock_settings.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_database_lock_settings.sql",
-    "line" : 4,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_database_lock_settings.sql",
-    "line" : 5,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_database_lock_settings.sql",
-    "line" : 6,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_lock_settings.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_lock_settings.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_lock_settings.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_schema_lock_settings.sql",
-    "line" : 6,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_schema_lock_settings.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_schema_lock_settings.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_table_lock_settings.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_table_lock_settings.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/get_table_lock_settings.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
-    "line" : 7,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
-    "line" : 10,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
-    "line" : 11,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
-    "line" : 12,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
-    "line" : 13,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils_lib/constraint_state.sql",
-    "line" : 8,
-    "statement" : "parameter"
-  }, {
-    "rule" : "routine-argument-naming",
-    "file" : "changes/functions/ddl_utils_lib/constraint_state.sql",
-    "line" : 9,
-    "statement" : "parameter"
-  } ]
+  "dml_utils": [
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_boundaries.sql",
+      "line": 6,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_boundaries.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_boundaries.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_boundaries.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_boundaries.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_boundaries.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_boundaries.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_boundaries.sql",
+      "line": 13,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_errors.sql",
+      "line": 6,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_errors.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_errors.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_errors.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_errors.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 6,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 13,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 14,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 15,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 16,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 17,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 18,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 19,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_leaves.sql",
+      "line": 20,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 6,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 13,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 14,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 15,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 16,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 17,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 18,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 19,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 20,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 21,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 22,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 23,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 24,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 25,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 26,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 27,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_progress.sql",
+      "line": 28,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 6,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 13,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 14,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 15,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 16,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 17,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 18,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 19,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 20,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 21,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 22,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 23,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 24,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 25,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 26,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 27,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 28,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 29,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils/migration_run_summary.sql",
+      "line": 30,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/leaf_partitions.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/leaf_partitions.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/leaf_partitions.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/leaf_partitions.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/leaf_partitions.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/leaf_partitions.sql",
+      "line": 13,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_attributes_for_index.sql",
+      "line": 13,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_column_attributes.sql",
+      "line": 13,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_leaf_indexes.sql",
+      "line": 6,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_leaf_indexes.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/ordered_key_leaf_indexes.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/partitioned_ordered_key_attributes.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/primary_key_attributes.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/primary_key_attributes.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/primary_key_attributes.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/primary_key_attributes.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/dml_utils_lib/primary_key_attributes.sql",
+      "line": 11,
+      "statement": "parameter"
+    }
+  ],
+  "ddl_utils": [
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/explain_lock_settings.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/explain_lock_settings.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/explain_lock_settings.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/explain_lock_settings.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/explain_lock_settings.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_database_lock_settings.sql",
+      "line": 4,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_database_lock_settings.sql",
+      "line": 5,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_database_lock_settings.sql",
+      "line": 6,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_lock_settings.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_lock_settings.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_lock_settings.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_schema_lock_settings.sql",
+      "line": 6,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_schema_lock_settings.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_schema_lock_settings.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_table_lock_settings.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_table_lock_settings.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/get_table_lock_settings.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
+      "line": 7,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
+      "line": 9,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
+      "line": 10,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
+      "line": 11,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
+      "line": 12,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils/prune_orphaned_lock_settings.sql",
+      "line": 13,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils_lib/constraint_state.sql",
+      "line": 8,
+      "statement": "parameter"
+    },
+    {
+      "rule": "routine-argument-naming",
+      "file": "changes/functions/ddl_utils_lib/constraint_state.sql",
+      "line": 9,
+      "statement": "parameter"
+    }
+  ]
 }

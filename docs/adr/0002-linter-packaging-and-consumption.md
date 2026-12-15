@@ -27,8 +27,8 @@ distributed, how `ddl_utils` runs the linter, and how rules are versioned.
    `--reporter`).
 
 2. **CLI in the same artifact, published as a `cli` classifier.** Provide a
-   `LinterCli` main class. The release workflow builds a shaded, executable jar
-   (`maven-shade-plugin`, classifier `cli`, `Main-Class` set) and publishes it
+   `LinterCli` main class. The release workflow builds a shaded, executable jar (`maven-shade-plugin`, classifier `cli`,
+   `Main-Class` set) and publishes it
    to GitHub Packages alongside the library and `tests` classifier jars; no
    GitHub Release asset is created. Consumers fetch it through the same
    authenticated Maven repository as the library. The library API remains the

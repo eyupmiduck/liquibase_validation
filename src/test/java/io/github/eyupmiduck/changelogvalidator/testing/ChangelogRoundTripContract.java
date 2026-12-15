@@ -2,11 +2,7 @@ package io.github.eyupmiduck.changelogvalidator.testing;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -170,12 +166,6 @@ public abstract class ChangelogRoundTripContract extends ChangelogRehearsalTestB
     }
 
     /**
-     * One applied changeset and the catalog captured immediately before it ran.
-     */
-    private record Step(String id, String resource, Map<String, String> before) {
-    }
-
-    /**
      * Checks the database before the changelog runs. The default does nothing;
      * the catalog comparison is the baseline assertion.
      *
@@ -222,5 +212,11 @@ public abstract class ChangelogRoundTripContract extends ChangelogRehearsalTestB
             assertTrue(reapplied.containsKey("schema/" + schema),
                     () -> "schema " + schema + " should exist after re-applying");
         }
+    }
+
+    /**
+     * One applied changeset and the catalog captured immediately before it ran.
+     */
+    private record Step(String id, String resource, Map<String, String> before) {
     }
 }

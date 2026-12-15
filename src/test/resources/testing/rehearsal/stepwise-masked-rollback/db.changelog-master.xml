@@ -26,7 +26,7 @@
 
     <changeSet id="003-add-constraint" author="lee.horner" dbms="postgresql">
         <sql>ALTER TABLE stepwise_app.items
-             ADD CONSTRAINT items_id_positive CHECK (id > 0);</sql>
+            ADD CONSTRAINT items_id_positive CHECK (id > 0);</sql>
         <rollback>
             <sql>SELECT 1;</sql>
         </rollback>

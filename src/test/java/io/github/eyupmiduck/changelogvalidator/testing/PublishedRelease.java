@@ -8,12 +8,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -386,12 +386,6 @@ public final class PublishedRelease {
         }
     }
 
-    /**
-     * A fully read HTTP response with a bounded body.
-     */
-    private record Response(int statusCode, java.net.http.HttpHeaders headers, byte[] body) {
-    }
-
     private static void writeAtomically(Path target, byte[] body) {
         try {
             Files.createDirectories(target.toAbsolutePath().getParent());
@@ -417,6 +411,12 @@ public final class PublishedRelease {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(name + " must not be blank");
         }
+    }
+
+    /**
+     * A fully read HTTP response with a bounded body.
+     */
+    private record Response(int statusCode, java.net.http.HttpHeaders headers, byte[] body) {
     }
 
     /**

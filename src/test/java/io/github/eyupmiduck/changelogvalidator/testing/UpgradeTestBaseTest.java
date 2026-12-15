@@ -80,6 +80,13 @@ class UpgradeTestBaseTest extends UpgradeTestBase {
         return jar;
     }
 
+    private static List<String> failureMessages(EngineExecutionResults results) {
+        return results.containerEvents().failed()
+                .map(event -> event.getRequiredPayload(TestExecutionResult.class))
+                .map(result -> result.getThrowable().map(Throwable::getMessage).orElse(""))
+                .toList();
+    }
+
     /**
      * A previous release whose schema differs from the current build must fail
      * the catalog comparison, not pass because the comparison ran on empty or
@@ -112,11 +119,39 @@ class UpgradeTestBaseTest extends UpgradeTestBase {
                 () -> "expected a missing-release failure, got: " + failureMessages(results));
     }
 
-    private static List<String> failureMessages(EngineExecutionResults results) {
-        return results.containerEvents().failed()
-                .map(event -> event.getRequiredPayload(TestExecutionResult.class))
-                .map(result -> result.getThrowable().map(Throwable::getMessage).orElse(""))
-                .toList();
+    /**
+     * The coordinates are unused because the fixture jar is supplied directly.
+     */
+    @Override
+    protected PublishedRelease.Coordinates releaseCoordinates() {
+        return new PublishedRelease.Coordinates(
+                "https://example.invalid/repo", "io.github.eyupmiduck", "liquibase-validation", "9999.0.0");
+    }
+
+    /**
+     * Supplies a jar built from the classpath changelog fixture.
+     */
+    @Override
+    protected Optional<Path> previousReleaseJar() {
+        try {
+            return Optional.of(buildFixtureJar());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * The previous release's changesets are recorded, the current changelog adds
+     * nothing, and the upgraded database is usable as the test role.
+     */
+    @Test
+    void appliesThePreviousReleaseAndSkipsTheAlreadyAppliedChangesets() {
+        assertEquals(List.of("001-placeholder"), report().previousRelease());
+        assertTrue(report().currentRelease().isEmpty(),
+                () -> "no changeset should run on top of the shipped release, but got "
+                        + report().currentRelease());
+        assertEquals(1, upgradeDsl().fetchOne("SELECT 1").get(0, Integer.class));
+        assertTrue(upgradeDatabaseName().startsWith("upgrade_"));
     }
 
     /**
@@ -166,40 +201,5 @@ class UpgradeTestBaseTest extends UpgradeTestBase {
         @Test
         void upgradeTestBody() {
         }
-    }
-
-    /**
-     * The coordinates are unused because the fixture jar is supplied directly.
-     */
-    @Override
-    protected PublishedRelease.Coordinates releaseCoordinates() {
-        return new PublishedRelease.Coordinates(
-                "https://example.invalid/repo", "io.github.eyupmiduck", "liquibase-validation", "9999.0.0");
-    }
-
-    /**
-     * Supplies a jar built from the classpath changelog fixture.
-     */
-    @Override
-    protected Optional<Path> previousReleaseJar() {
-        try {
-            return Optional.of(buildFixtureJar());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    /**
-     * The previous release's changesets are recorded, the current changelog adds
-     * nothing, and the upgraded database is usable as the test role.
-     */
-    @Test
-    void appliesThePreviousReleaseAndSkipsTheAlreadyAppliedChangesets() {
-        assertEquals(List.of("001-placeholder"), report().previousRelease());
-        assertTrue(report().currentRelease().isEmpty(),
-                () -> "no changeset should run on top of the shipped release, but got "
-                        + report().currentRelease());
-        assertEquals(1, upgradeDsl().fetchOne("SELECT 1").get(0, Integer.class));
-        assertTrue(upgradeDatabaseName().startsWith("upgrade_"));
     }
 }

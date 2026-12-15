@@ -53,6 +53,11 @@ class CatalogSnapshotTest extends PostgresTestBase {
     private Connection scratch;
     private String scratchDatabase;
 
+    private static void assertChanged(Map<String, String> before, Map<String, String> after, String key) {
+        assertTrue(after.containsKey(key), () -> "missing " + key + " in " + after.keySet());
+        assertNotEquals(before.get(key), after.get(key), () -> "expected " + key + " to change");
+    }
+
     /**
      * Creates a scratch database with a fixture schema and its objects.
      */
@@ -128,11 +133,6 @@ class CatalogSnapshotTest extends PostgresTestBase {
         assertTrue(snapshot.get("column/fixture.widget.name").contains("fixture column"));
         assertTrue(snapshot.get("function/fixture.bump(integer)").contains("integer"));
         assertTrue(snapshot.get("constraint/fixture.widget.widget_pkey").contains("PRIMARY KEY"));
-    }
-
-    private static void assertChanged(Map<String, String> before, Map<String, String> after, String key) {
-        assertTrue(after.containsKey(key), () -> "missing " + key + " in " + after.keySet());
-        assertNotEquals(before.get(key), after.get(key), () -> "expected " + key + " to change");
     }
 
     /**

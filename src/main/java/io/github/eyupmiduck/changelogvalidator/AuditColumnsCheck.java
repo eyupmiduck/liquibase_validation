@@ -132,11 +132,11 @@ public final class AuditColumnsCheck {
      * longer satisfies the convention. An empty collection accepts any suitable
      * trigger, preserving the historical behavior.
      *
-     * @param connection                an open connection to the database to check
-     * @param schemas                   the schemas whose tables are checked
-     * @param expectedTriggerFunctions  the allowed trigger functions as
-     *                                  {@code schema.function}, or empty to
-     *                                  accept any function
+     * @param connection               an open connection to the database to check
+     * @param schemas                  the schemas whose tables are checked
+     * @param expectedTriggerFunctions the allowed trigger functions as
+     *                                 {@code schema.function}, or empty to
+     *                                 accept any function
      * @return the violations, ordered by schema and table
      * @throws SQLException             if the catalog cannot be read
      * @throws IllegalArgumentException if a schema is missing, or a schema or
@@ -183,7 +183,7 @@ public final class AuditColumnsCheck {
                             String problem = expected.length == 0
                                     ? "no enabled BEFORE UPDATE FOR EACH ROW trigger"
                                     : "no enabled BEFORE UPDATE FOR EACH ROW trigger using "
-                                            + String.join(", ", expectedTriggerFunctions);
+                                    + String.join(", ", expectedTriggerFunctions);
                             violations.add(new Violation(schema, table, problem));
                         }
                     }

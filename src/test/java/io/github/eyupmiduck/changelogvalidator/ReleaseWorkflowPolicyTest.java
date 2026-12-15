@@ -13,10 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Policy checks for the release workflow and the release-related POM settings.
@@ -60,6 +57,16 @@ class ReleaseWorkflowPolicyTest {
             }
         }
         return scripts.toString();
+    }
+
+    private static String childText(Element parent, String name) {
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element child && name.equals(child.getTagName())) {
+                return child.getTextContent().strip();
+            }
+        }
+        return null;
     }
 
     /**
@@ -145,15 +152,5 @@ class ReleaseWorkflowPolicyTest {
         assertEquals(1, timestamps.getLength(), "pom.xml must set project.build.outputTimestamp");
         assertFalse(timestamps.item(0).getTextContent().isBlank(),
                 "project.build.outputTimestamp must not be blank");
-    }
-
-    private static String childText(Element parent, String name) {
-        NodeList children = parent.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            if (children.item(i) instanceof Element child && name.equals(child.getTagName())) {
-                return child.getTextContent().strip();
-            }
-        }
-        return null;
     }
 }

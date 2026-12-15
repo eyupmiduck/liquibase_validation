@@ -437,7 +437,9 @@
                             <classpathScope>test</classpathScope>
                             <arguments>
                                 <argument>${project.build.directory}/jacoco.exec</argument>
-                                <argument>${project.build.testOutputDirectory}/io/github/eyupmiduck/changelogvalidator/testing</argument>
+                                <argument>
+                                    ${project.build.testOutputDirectory}/io/github/eyupmiduck/changelogvalidator/testing
+                                </argument>
                                 <argument>${harness.coverage.line.min}</argument>
                                 <argument>${harness.coverage.branch.min}</argument>
                             </arguments>
@@ -539,8 +541,10 @@
                         <onlyModified>true</onlyModified>
                         <accessModifier>protected</accessModifier>
                         <breakBuildOnModifications>false</breakBuildOnModifications>
-                        <breakBuildOnBinaryIncompatibleModifications>${japicmp.breakOnIncompatible}</breakBuildOnBinaryIncompatibleModifications>
-                        <breakBuildOnSourceIncompatibleModifications>${japicmp.breakOnIncompatible}</breakBuildOnSourceIncompatibleModifications>
+                        <breakBuildOnBinaryIncompatibleModifications>${japicmp.breakOnIncompatible}
+                        </breakBuildOnBinaryIncompatibleModifications>
+                        <breakBuildOnSourceIncompatibleModifications>${japicmp.breakOnIncompatible}
+                        </breakBuildOnSourceIncompatibleModifications>
                         <breakBuildBasedOnSemanticVersioning>false</breakBuildBasedOnSemanticVersioning>
                         <ignoreMissingClasses>true</ignoreMissingClasses>
                         <skipHtmlReport>true</skipHtmlReport>
@@ -563,7 +567,9 @@
                         <configuration>
                             <oldVersion>
                                 <file>
-                                    <path>${project.build.directory}/api-baseline/${project.artifactId}-${japicmp.baseline.version}.jar</path>
+                                    <path>
+                                        ${project.build.directory}/api-baseline/${project.artifactId}-${japicmp.baseline.version}.jar
+                                    </path>
                                 </file>
                             </oldVersion>
                             <newVersion>
@@ -583,7 +589,9 @@
                         <configuration>
                             <oldVersion>
                                 <file>
-                                    <path>${project.build.directory}/api-baseline/${project.artifactId}-${japicmp.baseline.version}-tests.jar</path>
+                                    <path>
+                                        ${project.build.directory}/api-baseline/${project.artifactId}-${japicmp.baseline.version}-tests.jar
+                                    </path>
                                 </file>
                             </oldVersion>
                             <newVersion>
@@ -720,22 +728,43 @@
                             <targetClasses>
                                 <param>io.github.eyupmiduck.changelogvalidator.linter.lexer.*</param>
                                 <param>io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitter*</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier*</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexCreationRule</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexDeletionRule</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireNotValidConstraintRule</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireIfExistsOnDropRule</param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier*
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexCreationRule
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexDeletionRule
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireNotValidConstraintRule
+                                </param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireIfExistsOnDropRule
+                                </param>
                                 <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireRollbackRule</param>
                             </targetClasses>
                             <targetTests>
                                 <param>io.github.eyupmiduck.changelogvalidator.linter.lexer.*Test</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitterTest</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifierTest</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexCreationRuleTest</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexDeletionRuleTest</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireNotValidConstraintRuleTest</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireIfExistsOnDropRuleTest</param>
-                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireRollbackRuleTest</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitterTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifierTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexCreationRuleTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexDeletionRuleTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireNotValidConstraintRuleTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireIfExistsOnDropRuleTest
+                                </param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireRollbackRuleTest
+                                </param>
                             </targetTests>
                             <outputFormats>
                                 <param>HTML</param>

@@ -183,25 +183,25 @@ class ChangelogModelNormalisationTest {
     void rejectsUnresolvedPropertiesInChangesetAndSourceAttributes() throws IOException {
         for (String xml : List.of(
                 """
-                <changeSet id="030" author="a" dbms="${missing}">
-                    <sql>SELECT 1;</sql>
-                </changeSet>
-                """,
+                        <changeSet id="030" author="a" dbms="${missing}">
+                            <sql>SELECT 1;</sql>
+                        </changeSet>
+                        """,
                 """
-                <changeSet id="031" author="a" runInTransaction="${missing}">
-                    <sql>SELECT 1;</sql>
-                </changeSet>
-                """,
+                        <changeSet id="031" author="a" runInTransaction="${missing}">
+                            <sql>SELECT 1;</sql>
+                        </changeSet>
+                        """,
                 """
-                <changeSet id="032" author="a">
-                    <sql splitStatements="${missing}">SELECT 1;</sql>
-                </changeSet>
-                """,
+                        <changeSet id="032" author="a">
+                            <sql splitStatements="${missing}">SELECT 1;</sql>
+                        </changeSet>
+                        """,
                 """
-                <changeSet id="033" author="a">
-                    <sql endDelimiter="${missing}">SELECT 1;</sql>
-                </changeSet>
-                """)) {
+                        <changeSet id="033" author="a">
+                            <sql endDelimiter="${missing}">SELECT 1;</sql>
+                        </changeSet>
+                        """)) {
             write("changes.xml", ChangelogTestSupport.changelog(xml));
 
             IOException failure = assertThrows(IOException.class,

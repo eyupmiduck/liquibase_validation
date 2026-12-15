@@ -21,7 +21,9 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
-import java.util.*;
+import java.util.Collection;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -92,15 +94,14 @@ public abstract class PostgresTestBase {
      * The prepared template database per configuration/image fingerprint.
      */
     private static final Map<String, String> TEMPLATES = new ConcurrentHashMap<>();
-
-    /**
-     * This test class's container, selected by its image.
-     */
-    private PostgreSQLContainer postgres;
     /**
      * jOOQ context connected to this test class's private database.
      */
     protected DSLContext dsl;
+    /**
+     * This test class's container, selected by its image.
+     */
+    private PostgreSQLContainer postgres;
     private String testDatabaseName;
     private Connection connection;
 

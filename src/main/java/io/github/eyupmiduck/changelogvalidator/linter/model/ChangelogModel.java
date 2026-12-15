@@ -299,7 +299,7 @@ public final class ChangelogModel {
     }
 
     private static XmlDocuments.StartTag position(Map<Element, XmlDocuments.StartTag> positions,
-                                                   Element element) {
+                                                  Element element) {
         return positions.getOrDefault(element, new XmlDocuments.StartTag(1, 1));
     }
 
@@ -1037,7 +1037,7 @@ public final class ChangelogModel {
     }
 
     private static boolean booleanAttribute(Element element, String name, boolean defaultValue,
-                                           Map<String, String> properties, Path changelogFile) throws IOException {
+                                            Map<String, String> properties, Path changelogFile) throws IOException {
         if (!element.hasAttribute(name)) {
             return defaultValue;
         }

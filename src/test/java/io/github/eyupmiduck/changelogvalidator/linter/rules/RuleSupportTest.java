@@ -98,6 +98,7 @@ class RuleSupportTest {
         assertNull(RuleSupport.createdTableAt(words("CREATE TEMPORARY TABLE IF NOT EXISTS t (id int)"), 0));
         assertNull(RuleSupport.createdTableAt(words("CREATE INDEX i ON t (id)"), 0));
     }
+
     /**
      * Every transaction-forbidden family has a stable public statement label
      * used for whitelist matching.

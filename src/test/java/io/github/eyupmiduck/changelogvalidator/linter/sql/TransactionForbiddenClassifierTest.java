@@ -216,6 +216,7 @@ class TransactionForbiddenClassifierTest {
         assertTrue(families("", 17).isEmpty());
         assertTrue(families("-- CREATE INDEX CONCURRENTLY idx ON t (c);", 17).isEmpty());
     }
+
     /**
      * A leading UTF-8 BOM is trivia, not an ERROR token that defeats
      * start-anchored classification.
@@ -226,6 +227,7 @@ class TransactionForbiddenClassifierTest {
                 TransactionForbiddenClassifier.familyOf(
                         SqlLexer.tokenize("\uFEFFREINDEX INDEX CONCURRENTLY idx"), 17).orElseThrow());
     }
+
     /**
      * A configured committing CALL pattern classifies matching calls, but not
      * unrelated procedures.
@@ -256,7 +258,7 @@ class TransactionForbiddenClassifierTest {
         String stillAttached = "DROP SUBSCRIPTION other;";
         assertEquals(List.of(Family.DROP_SUBSCRIPTION),
                 TransactionForbiddenClassifier.classify(SqlLexer.tokenize(stillAttached),
-                        SqlStatementSplitter.split(stillAttached), 17).stream()
+                                SqlStatementSplitter.split(stillAttached), 17).stream()
                         .map(Classification::family).toList());
     }
 }

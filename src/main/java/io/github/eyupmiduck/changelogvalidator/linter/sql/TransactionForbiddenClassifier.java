@@ -4,12 +4,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
-import java.util.Set;
-import java.util.HashSet;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /**
@@ -475,26 +470,6 @@ public final class TransactionForbiddenClassifier {
         return identifier(tokens.get(cursor));
     }
 
-    private record Options(boolean has, boolean connectFalse, boolean createSlotFalse,
-                           boolean slotNameNone, boolean refreshFalse) {
-        private static Options empty() {
-            return new Options(false, false, false, false, false);
-        }
-
-        private boolean isFalse(String option) {
-            return switch (option) {
-                case "connect" -> connectFalse;
-                case "create_slot" -> createSlotFalse;
-                case "refresh" -> refreshFalse;
-                default -> false;
-            };
-        }
-
-        private boolean isNone(String option) {
-            return "slot_name".equals(option) && slotNameNone;
-        }
-    }
-
     private static Options options(List<Token> tokens) {
         boolean has = false;
         boolean connectFalse = false;
@@ -577,7 +552,6 @@ public final class TransactionForbiddenClassifier {
         }
         return -1;
     }
-
 
     /**
      * A statement family that cannot run inside a transaction block.
@@ -697,6 +671,26 @@ public final class TransactionForbiddenClassifier {
          * A configured {@code CALL} to a procedure that commits internally.
          */
         CALL_COMMITTING_PROCEDURE
+    }
+
+    private record Options(boolean has, boolean connectFalse, boolean createSlotFalse,
+                           boolean slotNameNone, boolean refreshFalse) {
+        private static Options empty() {
+            return new Options(false, false, false, false, false);
+        }
+
+        private boolean isFalse(String option) {
+            return switch (option) {
+                case "connect" -> connectFalse;
+                case "create_slot" -> createSlotFalse;
+                case "refresh" -> refreshFalse;
+                default -> false;
+            };
+        }
+
+        private boolean isNone(String option) {
+            return "slot_name".equals(option) && slotNameNone;
+        }
     }
 
     /**

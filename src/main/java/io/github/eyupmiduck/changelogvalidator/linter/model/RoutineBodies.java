@@ -210,9 +210,6 @@ public final class RoutineBodies {
         return new Body(unit, name, kind, parameters, tokens);
     }
 
-    private record ParsedBody(Body body, int endIndex) {
-    }
-
     private static Body body(SqlUnit unit, Token body, String name, Kind kind, List<Parameter> parameters) {
         String text = body.text();
         int secondDollar = text.indexOf('$', 1);
@@ -467,6 +464,9 @@ public final class RoutineBodies {
          * A variadic input parameter.
          */
         VARIADIC
+    }
+
+    private record ParsedBody(Body body, int endIndex) {
     }
 
     /**

@@ -227,24 +227,6 @@ public final class SqlStatementSplitter {
         return false;
     }
 
-    /**
-     * The result of {@link #splitWithTokens}: the statements and the token list
-     * that matches how they were split.
-     *
-     * @param statements the statements, in input order
-     * @param tokens     the tokens, in input order
-     */
-    public record SplitResult(List<SqlStatement> statements, List<Token> tokens) {
-
-        /**
-         * Validates and copies the result collections.
-         */
-        public SplitResult {
-            statements = List.copyOf(statements);
-            tokens = List.copyOf(tokens);
-        }
-    }
-
     private static boolean isDollarQuoteDelimiter(String delimiter) {
         return delimiter.length() >= 2
                 && delimiter.startsWith("$")
@@ -275,7 +257,7 @@ public final class SqlStatementSplitter {
     }
 
     private static SplitResult splitOnDelimiterLines(String sql, List<Token> tokens, String delimiter,
-                                                      boolean stripComments) {
+                                                     boolean stripComments) {
         Set<Integer> opaqueLines = opaqueInteriorLines(tokens);
         List<SqlStatement> statements = new ArrayList<>();
         List<Token> rebuiltTokens = new ArrayList<>();
@@ -540,5 +522,23 @@ public final class SqlStatementSplitter {
     private static boolean isComment(Token token) {
         return token.type() == TokenType.LINE_COMMENT || token.type() == TokenType.BLOCK_COMMENT
                 || token.type() == TokenType.DIRECTIVE;
+    }
+
+    /**
+     * The result of {@link #splitWithTokens}: the statements and the token list
+     * that matches how they were split.
+     *
+     * @param statements the statements, in input order
+     * @param tokens     the tokens, in input order
+     */
+    public record SplitResult(List<SqlStatement> statements, List<Token> tokens) {
+
+        /**
+         * Validates and copies the result collections.
+         */
+        public SplitResult {
+            statements = List.copyOf(statements);
+            tokens = List.copyOf(tokens);
+        }
     }
 }

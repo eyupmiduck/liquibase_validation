@@ -30,6 +30,10 @@ class SqlStatementSplitterTest {
                 Arguments.of("-- a;b\nSELECT 1"));
     }
 
+    private static Stream<String> lineEndings() {
+        return Stream.of("\n", "\r\n", "\r");
+    }
+
     /**
      * Statements separated by {@code ;} are returned without the delimiter.
      */
@@ -303,10 +307,6 @@ class SqlStatementSplitterTest {
         assertEquals("SELECT 2", statements.get(1).text());
         assertEquals("SELECT 3", statements.get(2).text());
         assertEquals(sql.indexOf("SELECT 3"), statements.get(2).startOffset());
-    }
-
-    private static Stream<String> lineEndings() {
-        return Stream.of("\n", "\r\n", "\r");
     }
 
     /**

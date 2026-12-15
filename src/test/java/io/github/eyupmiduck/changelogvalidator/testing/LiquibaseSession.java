@@ -85,6 +85,10 @@ public final class LiquibaseSession implements AutoCloseable {
         }
     }
 
+    private static String quote(String identifier) {
+        return '"' + identifier.replace("\"", "\"\"") + '"';
+    }
+
     /**
      * The changesets that would run on the next update, in changelog order. A run
      * of an already-applied changelog returns an empty list; a {@code runAlways}
@@ -123,7 +127,7 @@ public final class LiquibaseSession implements AutoCloseable {
      * that compare the catalog before and after each changeset.
      *
      * @return the applied changeset id, or an empty list when nothing was
-     *         applied
+     * applied
      */
     public List<String> applyOne() {
         List<String> pendingBefore = unrunChangeSets();
@@ -183,7 +187,7 @@ public final class LiquibaseSession implements AutoCloseable {
      * the changeset-at-a-time counterpart to {@link #rollbackAll()}.
      *
      * @return the rolled-back changeset id, or an empty list when nothing was
-     *         rolled back
+     * rolled back
      */
     public List<String> rollbackOne() {
         List<String> pendingBefore = unrunChangeSets();
@@ -218,10 +222,6 @@ public final class LiquibaseSession implements AutoCloseable {
         }
         Collections.reverse(rolledBack);
         return List.copyOf(rolledBack);
-    }
-
-    private static String quote(String identifier) {
-        return '"' + identifier.replace("\"", "\"\"") + '"';
     }
 
     @Override

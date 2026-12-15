@@ -14,10 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Policy checks for Dependabot auto-merge: only grouped minor/patch updates to
@@ -50,6 +47,50 @@ class DependabotPolicyTest {
             }
         }
         throw new AssertionError("dependabot.yml has no update entry for " + ecosystem);
+    }
+
+    private static List<String> pomBuildPlugins() throws IOException {
+        Document pom = XmlDocuments.parse(Path.of("pom.xml"));
+        List<String> plugins = new ArrayList<>();
+        NodeList pluginNodes = pom.getElementsByTagName("plugin");
+        for (int i = 0; i < pluginNodes.getLength(); i++) {
+            Element plugin = (Element) pluginNodes.item(i);
+            String artifactId = childText(plugin, "artifactId");
+            if (artifactId == null) {
+                continue;
+            }
+            String groupId = childText(plugin, "groupId");
+            if (groupId == null) {
+                groupId = "org.apache.maven.plugins";
+            }
+            plugins.add(groupId + ":" + artifactId);
+        }
+        assertFalse(plugins.isEmpty(), "pom.xml declares no build plugins");
+        return plugins;
+    }
+
+    private static String childText(Element parent, String name) {
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element child && name.equals(child.getTagName())) {
+                return child.getTextContent().strip();
+            }
+        }
+        return null;
+    }
+
+    private static boolean matches(String glob, String coordinate) {
+        StringBuilder regex = new StringBuilder("^");
+        for (int i = 0; i < glob.length(); i++) {
+            char c = glob.charAt(i);
+            if (c == '*') {
+                regex.append(".*");
+            } else {
+                regex.append(Pattern.quote(String.valueOf(c)));
+            }
+        }
+        regex.append('$');
+        return Pattern.compile(regex.toString()).matcher(coordinate).matches();
     }
 
     /**
@@ -116,49 +157,5 @@ class DependabotPolicyTest {
         Map<String, Object> with = map(autoMerge.get("with"), "auto-merge with");
         assertEquals(Boolean.TRUE, with.get("grouped-only"),
                 "dependabot auto-merge must pass grouped-only: true");
-    }
-
-    private static List<String> pomBuildPlugins() throws IOException {
-        Document pom = XmlDocuments.parse(Path.of("pom.xml"));
-        List<String> plugins = new ArrayList<>();
-        NodeList pluginNodes = pom.getElementsByTagName("plugin");
-        for (int i = 0; i < pluginNodes.getLength(); i++) {
-            Element plugin = (Element) pluginNodes.item(i);
-            String artifactId = childText(plugin, "artifactId");
-            if (artifactId == null) {
-                continue;
-            }
-            String groupId = childText(plugin, "groupId");
-            if (groupId == null) {
-                groupId = "org.apache.maven.plugins";
-            }
-            plugins.add(groupId + ":" + artifactId);
-        }
-        assertFalse(plugins.isEmpty(), "pom.xml declares no build plugins");
-        return plugins;
-    }
-
-    private static String childText(Element parent, String name) {
-        NodeList children = parent.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            if (children.item(i) instanceof Element child && name.equals(child.getTagName())) {
-                return child.getTextContent().strip();
-            }
-        }
-        return null;
-    }
-
-    private static boolean matches(String glob, String coordinate) {
-        StringBuilder regex = new StringBuilder("^");
-        for (int i = 0; i < glob.length(); i++) {
-            char c = glob.charAt(i);
-            if (c == '*') {
-                regex.append(".*");
-            } else {
-                regex.append(Pattern.quote(String.valueOf(c)));
-            }
-        }
-        regex.append('$');
-        return Pattern.compile(regex.toString()).matcher(coordinate).matches();
     }
 }

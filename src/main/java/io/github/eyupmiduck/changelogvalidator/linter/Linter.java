@@ -5,17 +5,12 @@ import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfig;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
-import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
-import io.github.eyupmiduck.changelogvalidator.linter.model.ChangelogProject;
-import io.github.eyupmiduck.changelogvalidator.linter.model.DoBodies;
-import io.github.eyupmiduck.changelogvalidator.linter.model.RoutineBodies;
-import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
+import io.github.eyupmiduck.changelogvalidator.linter.model.*;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlNormalizer;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitter;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -192,6 +187,23 @@ public final class Linter {
             return value.substring(1, value.length() - 1).strip();
         }
         return value;
+    }
+
+    private static int endLine(Token token) {
+        int line = token.line();
+        String text = token.text();
+        for (int i = 0; i < text.length(); i++) {
+            char current = text.charAt(i);
+            if (current == '\n') {
+                line++;
+            } else if (current == '\r') {
+                line++;
+                if (i + 1 < text.length() && text.charAt(i + 1) == '\n') {
+                    i++;
+                }
+            }
+        }
+        return line;
     }
 
     /**
@@ -472,23 +484,6 @@ public final class Linter {
         return new int[]{startLine, endLine};
     }
 
-    private static int endLine(Token token) {
-        int line = token.line();
-        String text = token.text();
-        for (int i = 0; i < text.length(); i++) {
-            char current = text.charAt(i);
-            if (current == '\n') {
-                line++;
-            } else if (current == '\r') {
-                line++;
-                if (i + 1 < text.length() && text.charAt(i + 1) == '\n') {
-                    i++;
-                }
-            }
-        }
-        return line;
-    }
-
     private Direction direction(Rule rule, RuleContext context, Rule.Violation violation) {
         boolean forward = inUnits(context.forward(), violation.file(), violation.line());
         boolean rollback = inUnits(context.rollback(), violation.file(), violation.line());
@@ -572,6 +567,25 @@ public final class Linter {
         return false;
     }
 
+    private List<SqlUnit> units(ChangeSet changeSet, List<SqlSource> sources, boolean rollback) throws IOException {
+        List<SqlUnit> units = new ArrayList<>();
+        for (SqlSource source : sources) {
+            Path file = source.isInline() ? changeSet.changelogFile() : source.path();
+            String raw = source.isInline() ? source.text() : SqlTextFiles.readUtf8(file);
+            String sql = SqlNormalizer.normalise(raw, changeSet.normalisation(), rollback);
+            if (source.isInline() && (source.line() > 1 || source.column() > 1)) {
+                // Inline SQL is reported against the changelog file; shift token
+                // lines and first-line columns to the declaring XML element.
+                sql = "\n".repeat(source.line() - 1) + " ".repeat(source.column() - 1) + sql;
+            }
+            List<Token> initialTokens = SqlLexer.tokenize(sql);
+            SqlStatementSplitter.SplitResult split = SqlStatementSplitter.splitWithTokens(
+                    sql, initialTokens, source.splitStatements(), source.endDelimiter(), source.stripComments());
+            units.add(new SqlUnit(source, file, sql, split.tokens(), split.statements()));
+        }
+        return units;
+    }
+
     private enum Direction {
         FORWARD, ROLLBACK, BOTH
     }
@@ -600,24 +614,5 @@ public final class Linter {
             this.startLine = startLine;
             this.endLine = endLine;
         }
-    }
-
-    private List<SqlUnit> units(ChangeSet changeSet, List<SqlSource> sources, boolean rollback) throws IOException {
-        List<SqlUnit> units = new ArrayList<>();
-        for (SqlSource source : sources) {
-            Path file = source.isInline() ? changeSet.changelogFile() : source.path();
-            String raw = source.isInline() ? source.text() : SqlTextFiles.readUtf8(file);
-            String sql = SqlNormalizer.normalise(raw, changeSet.normalisation(), rollback);
-            if (source.isInline() && (source.line() > 1 || source.column() > 1)) {
-                // Inline SQL is reported against the changelog file; shift token
-                // lines and first-line columns to the declaring XML element.
-                sql = "\n".repeat(source.line() - 1) + " ".repeat(source.column() - 1) + sql;
-            }
-            List<Token> initialTokens = SqlLexer.tokenize(sql);
-            SqlStatementSplitter.SplitResult split = SqlStatementSplitter.splitWithTokens(
-                    sql, initialTokens, source.splitStatements(), source.endDelimiter(), source.stripComments());
-            units.add(new SqlUnit(source, file, sql, split.tokens(), split.statements()));
-        }
-        return units;
     }
 }
