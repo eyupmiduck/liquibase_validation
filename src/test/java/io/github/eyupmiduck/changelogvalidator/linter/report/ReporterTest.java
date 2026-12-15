@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ReporterTest {
 
     private static final Finding WARNING = new Finding("rule-a", Severity.WARNING, "cs-1", "me",
-            Path.of("/db/changelog.xml"), 3, 5, "bad thing", "fix it");
+            Path.of("/db/changelog.xml"), 3, 5, "CREATE INDEX CONCURRENTLY", "bad thing", "fix it");
     private static final Finding INFO = new Finding("rule-b", Severity.INFO, "cs-2", "you",
             Path.of("/db/other.sql"), 1, 1, "a note", null);
 
@@ -34,7 +34,7 @@ class ReporterTest {
         new TtyReporter().report(List.of(WARNING, INFO), out);
 
         String text = out.toString();
-        assertTrue(text.contains("/db/changelog.xml:3:5: warning: bad thing [rule-a]"));
+        assertTrue(text.contains("/db/changelog.xml:3:5: warning: bad thing [rule-a: CREATE INDEX CONCURRENTLY]"));
         assertTrue(text.contains("  help: fix it"));
         assertTrue(text.contains("/db/other.sql:1:1: info: a note [rule-b]"));
     }
@@ -57,10 +57,12 @@ class ReporterTest {
         assertEquals("/db/changelog.xml", parsed.get(0).get("file"));
         assertEquals(3, parsed.get(0).get("line"));
         assertEquals(5, parsed.get(0).get("column"));
+        assertEquals("CREATE INDEX CONCURRENTLY", parsed.get(0).get("statement"));
         assertEquals("bad thing", parsed.get(0).get("message"));
         assertEquals("fix it", parsed.get(0).get("help"));
         assertTrue(parsed.get(0).containsKey("help"));
         assertNull(parsed.get(1).get("help"));
+        assertNull(parsed.get(1).get("statement"));
     }
 
     /**

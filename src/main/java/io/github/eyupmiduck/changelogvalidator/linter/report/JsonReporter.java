@@ -28,6 +28,7 @@ public final class JsonReporter implements Reporter {
                     .append("\"file\":").append(Json.quote(finding.file().toString())).append(',')
                     .append("\"line\":").append(Integer.toString(finding.line())).append(',')
                     .append("\"column\":").append(Integer.toString(finding.column())).append(',')
+                    .append("\"statement\":").append(Json.quote(finding.statement())).append(',')
                     .append("\"message\":").append(Json.quote(finding.message())).append(',')
                     .append("\"help\":").append(Json.quote(finding.help()))
                     .append('}');

@@ -35,8 +35,11 @@ public final class TtyReporter implements Reporter {
                     .append(": ")
                     .append(oneLine(finding.message()))
                     .append(" [")
-                    .append(oneLine(finding.ruleId()))
-                    .append(']');
+                    .append(oneLine(finding.ruleId()));
+            if (finding.statement() != null && !finding.statement().isBlank()) {
+                out.append(": ").append(oneLine(finding.statement()));
+            }
+            out.append(']');
             if (finding.help() != null && !finding.help().isBlank()) {
                 out.append('\n').append("  help: ").append(oneLine(finding.help()));
             }
