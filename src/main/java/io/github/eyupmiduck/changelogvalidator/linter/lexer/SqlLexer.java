@@ -100,7 +100,8 @@ public final class SqlLexer {
 
     private static boolean isWhitespace(char character) {
         return character == ' ' || character == '\t' || character == '\n'
-                || character == '\r' || character == '\f' || character == '\u000B';
+                || character == '\r' || character == '\f' || character == '\u000B'
+                || character == '\uFEFF';
     }
 
     private static boolean isDigit(char character) {

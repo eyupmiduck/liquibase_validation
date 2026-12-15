@@ -198,6 +198,34 @@ class ChangelogModelTest {
     }
 
     /**
+     * A sqlFile or createProcedure file accepts UTF-8 encoding and rejects a
+     * non-UTF-8 encoding instead of silently decoding it as UTF-8.
+     */
+    @Test
+    void validatesSqlFileEncoding() throws IOException {
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <include file="enc.xml" relativeToChangelogFile="true"/>
+                """));
+        write("enc.xml", ChangelogTestSupport.changelog("""
+                <changeSet id="001-utf8" author="a">
+                    <sqlFile path="sql_changes/001.sql" relativeToChangelogFile="true" encoding="UTF-8"/>
+                </changeSet>
+                """));
+        write("sql_changes/001.sql", "SELECT 1;");
+        assertEquals(1, ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")).size());
+
+        write("enc.xml", ChangelogTestSupport.changelog("""
+                <changeSet id="001-latin1" author="a">
+                    <sqlFile path="sql_changes/001.sql" relativeToChangelogFile="true" encoding="ISO-8859-1"/>
+                </changeSet>
+                """));
+        IOException failure = assertThrows(IOException.class, () -> ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+        assertTrue(failure.getMessage().contains("encoding"), failure.getMessage());
+    }
+
+    /**
      * A real include cycle is rejected instead of silently truncating the graph.
      */
     @Test

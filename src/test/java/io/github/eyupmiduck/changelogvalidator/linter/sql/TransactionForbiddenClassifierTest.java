@@ -184,4 +184,14 @@ class TransactionForbiddenClassifierTest {
         assertTrue(families("", 17).isEmpty());
         assertTrue(families("-- CREATE INDEX CONCURRENTLY idx ON t (c);", 17).isEmpty());
     }
+    /**
+     * A leading UTF-8 BOM is trivia, not an ERROR token that defeats
+     * start-anchored classification.
+     */
+    @Test
+    void classifiesAStatementAfterALeadingBom() {
+        assertEquals(Family.REINDEX_CONCURRENTLY,
+                TransactionForbiddenClassifier.familyOf(
+                        SqlLexer.tokenize("\uFEFFREINDEX INDEX CONCURRENTLY idx"), 17).orElseThrow());
+    }
 }

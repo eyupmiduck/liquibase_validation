@@ -1,5 +1,6 @@
 package io.github.eyupmiduck.changelogvalidator.linter;
 
+import io.github.eyupmiduck.changelogvalidator.SqlTextFiles;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfig;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
@@ -405,7 +406,7 @@ public final class Linter {
         List<SqlUnit> units = new ArrayList<>();
         for (SqlSource source : sources) {
             Path file = source.isInline() ? changeSet.changelogFile() : source.path();
-            String raw = source.isInline() ? source.text() : Files.readString(file);
+            String raw = source.isInline() ? source.text() : SqlTextFiles.readUtf8(file);
             String sql = SqlNormalizer.normalise(raw, changeSet.normalisation(), rollback);
             if (source.isInline() && source.line() > 1) {
                 // Inline SQL is reported against the changelog file; shift token

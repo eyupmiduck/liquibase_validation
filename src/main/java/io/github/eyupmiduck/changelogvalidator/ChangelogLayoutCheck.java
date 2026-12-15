@@ -278,7 +278,7 @@ public final class ChangelogLayoutCheck {
     }
 
     static List<Declaration> declarations(Path file) throws IOException {
-        List<Token> tokens = SqlLexer.tokenize(Files.readString(file)).stream()
+        List<Token> tokens = SqlLexer.tokenize(SqlTextFiles.readUtf8(file)).stream()
                 .filter(token -> !token.isTrivia())
                 .toList();
         for (Token token : tokens) {

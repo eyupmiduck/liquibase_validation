@@ -252,6 +252,28 @@ class LinterTest {
     }
 
     /**
+     * A UTF-8 BOM in a sqlFile is stripped before lexing, so start-anchored
+     * classification still sees the first statement.
+     */
+    @Test
+    void lintsAUtf8BomSqlFile() throws IOException {
+        Path sqlFile = tempDir.resolve("bom.sql");
+        Files.writeString(sqlFile, "\uFEFFREINDEX INDEX CONCURRENTLY idx;");
+        ChangeSet changeSet = new ChangeSet("cs-bom", "me", tempDir.resolve("changelog.xml"), true, false,
+                "postgresql", null, null,
+                List.of(new SqlSource(SqlSource.Kind.SQL_FILE, sqlFile, null, true, null, true, null)),
+                true, List.of());
+
+        List<Finding> findings = Linter.withRules(
+                io.github.eyupmiduck.changelogvalidator.linter.rules.Rules.all(17)).lint(List.of(changeSet));
+
+        assertTrue(findings.stream().anyMatch(finding ->
+                        finding.ruleId().equals("changeset-run-in-transaction-required")
+                                && "REINDEX CONCURRENTLY".equals(finding.statement())),
+                findings.toString());
+    }
+
+    /**
      * A file-based source is read and reported against the SQL file, and inline
      * self-closing sources are not read.
      */

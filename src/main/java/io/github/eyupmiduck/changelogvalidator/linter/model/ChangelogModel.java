@@ -948,6 +948,7 @@ public final class ChangelogModel {
 
     private static List<SqlSource> fileSource(SqlSource.Kind kind, Path root, Path changelogFile, Element element,
                                               int line, Map<String, String> properties) throws IOException {
+        validateEncoding(element, properties, changelogFile);
         String path = expandAttribute(element.getAttribute("path"), "path", properties, changelogFile);
         if (path.isBlank()) {
             // fileSource is only reached for sqlFile (routineSource handles an inline
@@ -1023,6 +1024,27 @@ public final class ChangelogModel {
         return element.hasAttribute("endDelimiter")
                 ? expandAttribute(element.getAttribute("endDelimiter"), "endDelimiter", properties, changelogFile)
                 : null;
+    }
+
+    private static void validateEncoding(Element element, Map<String, String> properties, Path changelogFile)
+            throws IOException {
+        if (!element.hasAttribute("encoding")) {
+            return;
+        }
+        String value = expandAttribute(element.getAttribute("encoding"), "encoding", properties, changelogFile);
+        if (value.isBlank()) {
+            return;
+        }
+        java.nio.charset.Charset charset;
+        try {
+            charset = java.nio.charset.Charset.forName(value.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IOException("unsupported SQL file encoding '" + value + "' at " + changelogFile, e);
+        }
+        if (!java.nio.charset.StandardCharsets.UTF_8.equals(charset)) {
+            throw new IOException("unsupported SQL file encoding '" + value
+                    + "'; the linter reads SQL files as UTF-8 at " + changelogFile);
+        }
     }
 
     private static boolean booleanAttribute(Element element, String name, boolean defaultValue) {

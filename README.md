@@ -81,6 +81,9 @@ limits of this normalisation are recorded in
 
 Formatted-SQL markers and directives tolerate whitespace after `--` (for
 example `-- changeset a:1` and `-- rollback DROP TABLE t`), matching Liquibase.
+SQL files are decoded as UTF-8 with a leading BOM stripped; a non-UTF-8
+`encoding` attribute on `sqlFile`/`createProcedure` is rejected rather than
+ignored.
 
 The graph may be XML or a Liquibase formatted SQL changelog. A `.sql` file
 included through `<include>` (or used as the master) is read from its
