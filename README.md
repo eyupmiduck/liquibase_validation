@@ -713,7 +713,11 @@ Rule options include `routine-dynamic-sql`'s `allowedRoutines` (a list of
 `committingProcedures` (glob patterns for `CALL` procedures that commit), and
 the `knownTables` option on `project-foreign-key-target` and `project-ordering`.
 Unknown keys, an unknown rule id, and a malformed value fail fast, so a typo
-cannot silently disable a rule. An explicit `--config` path that does not exist fails with exit `2`; only
+cannot silently disable a rule. An included opt-in rule runs at its default
+severity unless overridden under `rules`; if its effective severity is below
+`failOn`, the CLI warns and `ChangelogLinterContract` fails that the included
+rule does not gate the verify run. Set the rule to `error` or lower `failOn` to
+make it gate. An explicit `--config` path that does not exist fails with exit `2`; only
 the implicit default path falls back to the built-in defaults when absent. The
 shared `ChangelogLinterContract` likewise requires its `configFile()` to exist.
 

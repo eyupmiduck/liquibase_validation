@@ -2,6 +2,7 @@ package io.github.eyupmiduck.changelogvalidator.linter.cli;
 
 import io.github.eyupmiduck.changelogvalidator.linter.Finding;
 import io.github.eyupmiduck.changelogvalidator.linter.Linter;
+import io.github.eyupmiduck.changelogvalidator.linter.Rule;
 import io.github.eyupmiduck.changelogvalidator.linter.Severity;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfig;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfigLoader;
@@ -112,6 +113,7 @@ public final class LinterCli {
             if (options.listRules()) {
                 return listRules(config, options.reporter(), out, err);
             }
+            warnIneffectiveIncludes(config, err);
             boolean ignoreFailures = options.ignoreFailures() || config.failOn() == null;
             ChangelogProject project = ChangelogModel.project(options.changelogRoot(), options.master());
             if (project.changesets().isEmpty()) {
@@ -136,6 +138,25 @@ public final class LinterCli {
         } catch (IOException | RuntimeException e) {
             err.println("error: " + describe(e));
             return 2;
+        }
+    }
+
+    private static void warnIneffectiveIncludes(LinterConfig config, PrintStream err) {
+        if (config.failOn() == null || config.include().isEmpty()) {
+            return;
+        }
+        Map<String, Severity> defaults = new HashMap<>();
+        for (Rule rule : Rules.all(config)) {
+            defaults.put(rule.id(), rule.defaultSeverity());
+        }
+        for (String id : config.include()) {
+            Severity severity = config.severityFor(id, defaults.get(id));
+            if (severity != null && !severity.atLeast(config.failOn())) {
+                err.println("warning: included rule '" + id + "' has severity '"
+                        + severity.name().toLowerCase(Locale.ROOT) + "' below failOn '"
+                        + config.failOn().name().toLowerCase(Locale.ROOT)
+                        + "'; its findings will not fail the run");
+            }
         }
     }
 

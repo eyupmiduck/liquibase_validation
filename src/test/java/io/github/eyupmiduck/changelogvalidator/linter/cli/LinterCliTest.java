@@ -190,6 +190,43 @@ class LinterCliTest {
     }
 
     /**
+     * An included opt-in rule configured at error gates an unwhitelisted finding,
+     * and the CLI warns when an included rule's severity is below failOn.
+     */
+    @Test
+    void includedRulesGateAndWarnWhenBelowFailOn() throws IOException {
+        Path root = changelog("include-gate", """
+                <changeSet id="001-check" author="a" dbms="postgresql">
+                    <sql>ALTER TABLE app.t ADD CONSTRAINT c CHECK (x > 0);</sql>
+                    <rollback/>
+                </changeSet>
+                """);
+        Path gating = config("""
+                failOn: error
+                exclude:
+                  - block-raw-alter-table
+                include:
+                  - require-not-valid-constraint
+                rules:
+                  require-not-valid-constraint: error
+                """);
+        Result configured = run("--changelog-root", root.toString(), "--config", gating.toString());
+        assertEquals(1, configured.code(), configured.err());
+
+        Path warning = config("""
+                failOn: error
+                exclude:
+                  - block-raw-alter-table
+                include:
+                  - require-not-valid-constraint
+                """);
+        Result warned = run("--changelog-root", root.toString(), "--config", warning.toString());
+        assertEquals(0, warned.code(), warned.err());
+        assertTrue(warned.err().contains("included rule 'require-not-valid-constraint'"), warned.err());
+        assertTrue(warned.err().contains("below failOn"), warned.err());
+    }
+
+    /**
      * The PostgreSQL version from the configuration gates {@code ALTER TYPE ...
      * ADD VALUE}.
      */

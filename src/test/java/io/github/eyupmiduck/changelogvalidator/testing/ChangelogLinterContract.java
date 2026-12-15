@@ -2,6 +2,8 @@ package io.github.eyupmiduck.changelogvalidator.testing;
 
 import io.github.eyupmiduck.changelogvalidator.linter.Finding;
 import io.github.eyupmiduck.changelogvalidator.linter.Linter;
+import io.github.eyupmiduck.changelogvalidator.linter.Rule;
+import io.github.eyupmiduck.changelogvalidator.linter.Severity;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfig;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfigLoader;
 import io.github.eyupmiduck.changelogvalidator.linter.config.Whitelist;
@@ -149,6 +151,33 @@ public abstract class ChangelogLinterContract {
                 () -> "linter findings fail the verify gate:\n" + describe(report.unmatched().stream()
                         .map(finding -> finding.ruleId() + ": " + finding.message())
                         .toList()));
+    }
+
+    /**
+     * Every rule a project explicitly includes must be effective at or above the
+     * configured {@code failOn} threshold, or its findings would be printed while
+     * the verify gate still passes.
+     */
+    @Test
+    void everyIncludedRuleGatesTheVerifyGate() throws IOException {
+        LinterConfig config = LinterConfigLoader.loadRequired(configFile());
+        if (config.failOn() == null) {
+            return;
+        }
+        java.util.Map<String, Severity> defaults = new java.util.HashMap<>();
+        for (Rule rule : Rules.all(config)) {
+            defaults.put(rule.id(), rule.defaultSeverity());
+        }
+        List<String> ineffective = new java.util.ArrayList<>();
+        for (String id : config.include()) {
+            Severity severity = config.severityFor(id, defaults.get(id));
+            if (severity != null && !severity.atLeast(config.failOn())) {
+                ineffective.add(id + " (" + severity.name().toLowerCase(java.util.Locale.ROOT)
+                        + " < failOn " + config.failOn().name().toLowerCase(java.util.Locale.ROOT) + ")");
+            }
+        }
+        assertEquals(List.of(), ineffective,
+                () -> "included rules do not gate the verify gate: " + ineffective);
     }
 
     /**
