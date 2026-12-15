@@ -105,6 +105,24 @@ class PlpgsqlCheckTest {
                         RETURN missing_column + 1;
                     END;
                     $$""");
+            // The option would suppress every warning in this body. It must not
+            // be honoured, because that would bypass the fail-closed allow-list.
+            statement.execute("""
+                    CREATE FUNCTION checked.incomment_suppressed() RETURNS integer LANGUAGE plpgsql AS $$
+                    -- @plpgsql_check_options: without_warnings
+                    BEGIN
+                        RETURN missing_column + 1;
+                    END;
+                    $$""");
+            // The pragma can disable the analyser from inside the body; it is
+            // reported instead of silently muting a finding.
+            statement.execute("""
+                    CREATE FUNCTION checked.pragma_suppressed() RETURNS integer LANGUAGE plpgsql AS $$
+                    BEGIN
+                        PERFORM plpgsql_check_pragma('disable:check');
+                        RETURN missing_column + 1;
+                    END;
+                    $$""");
             // A non-PL/pgSQL function must be skipped, not checked.
             statement.execute("CREATE FUNCTION checked.sql_language() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$");
             statement.execute("""
@@ -159,6 +177,15 @@ class PlpgsqlCheckTest {
             statement.execute("""
                     CREATE FUNCTION checked_fatal.uncompilable() RETURNS void LANGUAGE plpgsql AS $$
                     this is not valid plpgsql
+                    $$""");
+            // An unattached trigger function cannot be analysed, but must not be
+            // silent: its body is broken, which this check has to surface.
+            statement.execute("""
+                    CREATE FUNCTION checked.trigger_unattached_broken() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        NEW.updatd_at := pg_catalog.now();
+                        RETURN NEW;
+                    END;
                     $$""");
             // Two independent errors: fatal_errors => true stops after the
             // first, so collecting both proves it is off.
@@ -246,15 +273,45 @@ class PlpgsqlCheckTest {
 
     /**
      * A trigger function attached to no relation cannot be analysed (the
-     * analyser needs a trigger relation to resolve NEW/OLD), so it is skipped
-     * rather than failing the whole check.
+     * analyser needs a trigger relation to resolve NEW/OLD), so it is reported
+     * instead of silently skipped.
      */
     @Test
-    void skipsUnattachedTriggerFunctions() throws Exception {
+    void reportsUnattachedTriggerFunctions() throws Exception {
         List<PlpgsqlCheck.Finding> findings = PlpgsqlCheck.findFindings(connection, List.of("checked"));
 
-        assertTrue(findings.stream().noneMatch(finding -> finding.function().equals("trigger_unattached")),
-                () -> "trigger_unattached should be skipped; got: " + findings);
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("trigger_unattached")
+                        && finding.message().contains("not attached")),
+                () -> "trigger_unattached should be reported; got: " + findings);
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("trigger_unattached_broken")
+                        && finding.message().contains("not attached")),
+                () -> "the broken unattached trigger function should be reported; got: " + findings);
+    }
+
+    /**
+     * An in-body {@code @plpgsql_check_options} comment cannot suppress a
+     * warning.
+     */
+    @Test
+    void ignoreInBodySuppressionOptions() throws Exception {
+        List<PlpgsqlCheck.Finding> findings = PlpgsqlCheck.findFindings(connection, List.of("checked"));
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("incomment_suppressed")
+                        && finding.message().contains("missing_column")),
+                () -> "the in-comment option must not mute the warning; got: " + findings);
+    }
+
+    /**
+     * A {@code plpgsql_check_pragma} call is reported, because it could disable
+     * the analyser without a reviewed allow-list entry.
+     */
+    @Test
+    void reportsPlpgsqlCheckPragmaUsage() throws Exception {
+        List<PlpgsqlCheck.Finding> findings = PlpgsqlCheck.findFindings(connection, List.of("checked"));
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("pragma_suppressed")
+                        && finding.message().contains("plpgsql_check_pragma")),
+                () -> "the pragma usage should be reported; got: " + findings);
     }
 
     /**
@@ -291,8 +348,13 @@ class PlpgsqlCheckTest {
     void acceptsWhitelistedFindings() throws Exception {
         PlpgsqlCheck.Report report = PlpgsqlCheck.check(connection, List.of("checked"),
                 List.of(new PlpgsqlCheck.AllowedFinding("checked", "warned", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "incomment_suppressed", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "pragma_suppressed", null, null, null),
                         new PlpgsqlCheck.AllowedFinding("checked", "broken_procedure", null, null, null),
-                        new PlpgsqlCheck.AllowedFinding("checked", "trigger_warned", null, null, null)));
+                        new PlpgsqlCheck.AllowedFinding("checked", "trigger_warned", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "trigger_unattached", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "trigger_unattached_broken",
+                                null, null, null)));
 
         assertTrue(report.isEmpty());
     }

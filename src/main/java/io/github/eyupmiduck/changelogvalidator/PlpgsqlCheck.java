@@ -15,10 +15,13 @@ import java.util.*;
  *
  * <p>The database must have the {@code plpgsql_check} extension installed.
  * Findings are produced by {@code plpgsql_check_function_tb(...,
- * all_warnings => true)}. A trigger function is analysed once per relation it
- * is attached to (the analyser needs the trigger relation to resolve
- * {@code NEW}/{@code OLD}); an unattached trigger function is skipped, since it
- * cannot be analysed without one.
+ * all_warnings => true, use_incomment_options => false)}, so a routine cannot
+ * mute its own findings with an {@code @plpgsql_check_options} comment. A
+ * trigger function is analysed once per relation it is attached to (the
+ * analyser needs the trigger relation to resolve {@code NEW}/{@code OLD}); an
+ * unattached trigger function is reported rather than skipped, and a
+ * {@code plpgsql_check_pragma} call inside a routine is reported because it can
+ * disable the analyser without an allow-list entry.
  */
 public final class PlpgsqlCheck {
 
@@ -75,7 +78,8 @@ public final class PlpgsqlCheck {
                     -- findings in the same routine are not hidden.
                     CROSS JOIN LATERAL plpgsql_check_function_tb(
                             p.oid::regprocedure, r.relid::regclass,
-                            fatal_errors => false, all_warnings => true
+                            fatal_errors => false, all_warnings => true,
+                            use_incomment_options => false
                         ) AS issue
                     WHERE n.nspname = ANY (?)
                         AND p.prokind IN ('f', 'p')
@@ -104,11 +108,98 @@ public final class PlpgsqlCheck {
                     }
                 }
             }
+            findings.addAll(unattachedTriggerFindings(connection, schemaArray));
+            findings.addAll(pragmaFindings(connection, schemaArray));
+            findings.sort(Comparator.comparing(Finding::schema)
+                    .thenComparing(Finding::function)
+                    .thenComparingInt(Finding::line));
         } finally {
             try {
                 schemaArray.free();
             } catch (SQLException ignored) {
                 // A cleanup failure must not mask the analyser or validation error.
+            }
+        }
+        return findings;
+    }
+
+    /**
+     * Reports every PL/pgSQL trigger function with no non-internal trigger.
+     * {@code plpgsql_check_function_tb} needs a trigger relation to resolve
+     * {@code NEW}/{@code OLD}, so returning nothing would let an unattached
+     * (possibly broken) function pass silently.
+     */
+    private static List<Finding> unattachedTriggerFindings(Connection connection, Array schemaArray)
+            throws SQLException {
+        List<Finding> findings = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT n.nspname, p.proname
+                FROM pg_catalog.pg_proc AS p
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
+                WHERE n.nspname = ANY (?)
+                  AND p.prokind IN ('f', 'p')
+                  AND l.lanname = 'plpgsql'
+                  AND p.prorettype = 'pg_catalog.trigger'::pg_catalog.regtype
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.pg_trigger AS tg
+                      WHERE tg.tgfoid = p.oid AND NOT tg.tgisinternal
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.pg_depend AS d
+                      WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND d.objid = p.oid
+                        AND d.deptype = 'e'
+                  )
+                ORDER BY 1, 2
+                """)) {
+            statement.setArray(1, schemaArray);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    findings.add(new Finding(resultSet.getString(1), resultSet.getString(2), -1,
+                            "error", null,
+                            "trigger function is not attached to any trigger; attach it so "
+                                    + "plpgsql_check can analyse NEW/OLD"));
+                }
+            }
+        }
+        return findings;
+    }
+
+    /**
+     * Reports a routine that calls {@code plpgsql_check_pragma}. The pragma can
+     * disable the analyser from inside the body, which would bypass the
+     * allow-list rather than going through a reviewed entry.
+     */
+    private static List<Finding> pragmaFindings(Connection connection, Array schemaArray) throws SQLException {
+        List<Finding> findings = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT n.nspname, p.proname
+                FROM pg_catalog.pg_proc AS p
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
+                WHERE n.nspname = ANY (?)
+                  AND p.prokind IN ('f', 'p')
+                  AND l.lanname = 'plpgsql'
+                  AND p.prosrc LIKE '%plpgsql_check_pragma%'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.pg_depend AS d
+                      WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND d.objid = p.oid
+                        AND d.deptype = 'e'
+                  )
+                ORDER BY 1, 2
+                """)) {
+            statement.setArray(1, schemaArray);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    findings.add(new Finding(resultSet.getString(1), resultSet.getString(2), -1,
+                            "error", null,
+                            "routine calls plpgsql_check_pragma, which can bypass the allow-list"));
+                }
             }
         }
         return findings;

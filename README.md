@@ -1256,12 +1256,16 @@ opt out explicitly with `-Dupgrade.expect-previous-release=false` (or override
 
 ## PL/pgSQL static analysis
 
-`PlpgsqlCheck` runs `plpgsql_check_function_tb(..., all_warnings => true)` over
-the routines in the given schemas and matches each finding against an
-allow-list, so a build fails on an unexpected finding or a stale entry. A
-trigger function is analysed through each relation its trigger is attached to;
-an unattached trigger function is skipped, because the analyser needs a trigger
-relation to resolve `NEW`/`OLD`.
+`PlpgsqlCheck` runs `plpgsql_check_function_tb(...,
+all_warnings => true, use_incomment_options => false)` over the routines in the
+given schemas and matches each finding against an allow-list, so a build fails
+on an unexpected finding or a stale entry. The in-body `@plpgsql_check_options`
+comment cannot suppress a finding, and a `plpgsql_check_pragma` call is reported
+instead of letting a routine mute the analyser. A trigger function is analysed
+through each relation its trigger is attached to; an unattached trigger function
+is reported (with an error finding that can be allow-listed) because the
+analyser needs a trigger relation to resolve `NEW`/`OLD` and otherwise the
+function would silently escape the check.
 
 ```java
 try(InputStream in = getClass().getClassLoader()
