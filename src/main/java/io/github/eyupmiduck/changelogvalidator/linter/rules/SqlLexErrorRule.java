@@ -129,9 +129,6 @@ public final class SqlLexErrorRule implements Rule {
         }
     }
 
-    private record Render(String text, boolean consumedAll) {
-    }
-
     @Override
     public String description() {
         return "SQL input the lexer could not classify";
@@ -140,5 +137,8 @@ public final class SqlLexErrorRule implements Rule {
     @Override
     public String help() {
         return "Fix the unterminated SQL construct or unsupported character so the rules can see the whole source.";
+    }
+
+    private record Render(String text, boolean consumedAll) {
     }
 }

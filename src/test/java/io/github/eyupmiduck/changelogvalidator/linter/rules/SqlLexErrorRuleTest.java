@@ -7,9 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Verifies {@link SqlLexErrorRule}: unclassifiable tokens anywhere in the
@@ -19,6 +17,21 @@ class SqlLexErrorRuleTest {
 
     private static List<Rule.Violation> check(String sql) {
         return new SqlLexErrorRule().check(RuleTestSupport.forwardOnly(sql));
+    }
+
+    private static boolean containsUnpairedSurrogate(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char current = value.charAt(i);
+            if (Character.isHighSurrogate(current)) {
+                if (i + 1 >= value.length() || !Character.isLowSurrogate(value.charAt(i + 1))) {
+                    return true;
+                }
+                i++;
+            } else if (Character.isLowSurrogate(current)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -85,21 +98,6 @@ class SqlLexErrorRuleTest {
 
         String emoji = check("SELECT '" + "x".repeat(57) + "\uD83D\uDE00tail").getFirst().message();
         assertFalse(containsUnpairedSurrogate(emoji), emoji);
-    }
-
-    private static boolean containsUnpairedSurrogate(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            char current = value.charAt(i);
-            if (Character.isHighSurrogate(current)) {
-                if (i + 1 >= value.length() || !Character.isLowSurrogate(value.charAt(i + 1))) {
-                    return true;
-                }
-                i++;
-            } else if (Character.isLowSurrogate(current)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

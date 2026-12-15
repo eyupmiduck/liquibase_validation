@@ -302,6 +302,7 @@ class CatalogSnapshotTest extends PostgresTestBase {
         assertEquals(snapshot.get("relation/fixture.widget"), Files.readString(relation).strip());
         assertTrue(Files.isRegularFile(root.resolve("function/fixture.bump/(integer).json")));
     }
+
     /**
      * Materialising PostgreSQL's default owner or PUBLIC grants with an
      * explicit REVOKE/GRANT round trip compares equal to the original NULL ACL.

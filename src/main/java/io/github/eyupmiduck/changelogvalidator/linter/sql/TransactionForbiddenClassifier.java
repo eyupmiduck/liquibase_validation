@@ -30,15 +30,6 @@ public final class TransactionForbiddenClassifier {
     }
 
     /**
-     * Mutable state carried across statements: subscriptions known to have no
-     * replication slot. A caller can pass one state through several units so an
-     * earlier statement that detaches a slot affects a later drop.
-     */
-    public static final class State {
-        private final Set<String> slotlessSubscriptions = new HashSet<>();
-    }
-
-    /**
      * Classifies every statement in {@code statements} by its tokens.
      *
      * @param tokens     the tokens of the SQL the statements come from
@@ -763,6 +754,15 @@ public final class TransactionForbiddenClassifier {
          * A configured {@code CALL} to a procedure that commits internally.
          */
         CALL_COMMITTING_PROCEDURE
+    }
+
+    /**
+     * Mutable state carried across statements: subscriptions known to have no
+     * replication slot. A caller can pass one state through several units so an
+     * earlier statement that detaches a slot affects a later drop.
+     */
+    public static final class State {
+        private final Set<String> slotlessSubscriptions = new HashSet<>();
     }
 
     private record Options(boolean connectFalse, boolean createSlotFalse,

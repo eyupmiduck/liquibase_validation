@@ -170,6 +170,7 @@ consumers today: neither uses inline `<sql>`, `endDelimiter`, formatted SQL,
 ## High
 
 ### LVR-01: `RoutineSecurityContract` accepts a `SECURITY DEFINER` routine pinned to `search_path = pg_catalog` without
+
 `pg_temp`, using substring matches
 
 - **Also reported as**: HC-03
@@ -242,6 +243,7 @@ consumers today: neither uses inline `<sql>`, `endDelimiter`, formatted SQL,
   non-definer pinned to `publications_schema` is not.
 
 ### LVR-02: `ChangelogRoundTripContract` compares only the fully rolled-back end state, so
+
 `DROP SCHEMA ... CASCADE` hides any broken rollback inside a managed schema
 
 - **Also reported as**: HC-01, TQ-03 (the `assertEquivalent` deletion scenario)
@@ -1361,6 +1363,7 @@ consumers today: neither uses inline `<sql>`, `endDelimiter`, formatted SQL,
   one end-to-end `LinterTest` with a CRLF file and a line assertion.
 
 ### LVR-36: Contract self-tests are positive-only;
+
 `PlpgsqlCheckContract` never runs here; several contracts pass vacuously
 
 - **Also reported as**: TQ-03
@@ -1482,6 +1485,7 @@ consumers today: neither uses inline `<sql>`, `endDelimiter`, formatted SQL,
 ## Low
 
 ### LVR-41: The fresh-table exemptions trust `CREATE TABLE IF NOT EXISTS`; `ADD UNIQUE`/
+
 `ADD PRIMARY KEY` index builds are not covered
 
 - **Also reported as**: RU-14

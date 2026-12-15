@@ -344,11 +344,11 @@ public final class GrantAssertions {
      * through database-wide default privileges before creating routines keep the
      * routines revoked on rollback, so they pass {@code false}.
      *
-     * @param forwardResource         the forward grant script classpath resource
-     * @param callerRole              the role the forward grants to
-     * @param rollbackResource        the rollback grant script classpath resource
-     * @param restoreRoutinePublic    whether the rollback must restore PUBLIC
-     *                                routine EXECUTE grants
+     * @param forwardResource      the forward grant script classpath resource
+     * @param callerRole           the role the forward grants to
+     * @param rollbackResource     the rollback grant script classpath resource
+     * @param restoreRoutinePublic whether the rollback must restore PUBLIC
+     *                             routine EXECUTE grants
      * @throws IOException if a resource cannot be read
      */
     public static void assertGrantRollbackMirrors(String forwardResource, String callerRole,

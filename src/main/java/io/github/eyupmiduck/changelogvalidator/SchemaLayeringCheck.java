@@ -244,9 +244,9 @@ public final class SchemaLayeringCheck {
                       WHERE ext.classid = 'pg_catalog.pg_trigger'::pg_catalog.regclass
                         AND ext.objid = tg.oid AND ext.deptype = 'e'
                   )
-
+                
                 UNION
-
+                
                 SELECT dep_n.nspname, c.relname || '.' || a.attname,
                        ref_n.nspname, p.proname
                 FROM pg_catalog.pg_attrdef AS ad
@@ -267,9 +267,9 @@ public final class SchemaLayeringCheck {
                       WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
                         AND ext.objid = c.oid AND ext.deptype = 'e'
                   )
-
+                
                 UNION
-
+                
                 SELECT dep_n.nspname, c.relname || '.' || a.attname,
                        ref_n.nspname, t.typname
                 FROM pg_catalog.pg_attribute AS a
@@ -284,9 +284,9 @@ public final class SchemaLayeringCheck {
                       WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
                         AND ext.objid = c.oid AND ext.deptype = 'e'
                   )
-
+                
                 UNION
-
+                
                 SELECT dep_n.nspname, v.relname, ref_n.nspname, ref_c.relname
                 FROM pg_catalog.pg_rewrite AS r
                 JOIN pg_catalog.pg_class AS v ON v.oid = r.ev_class
@@ -304,9 +304,9 @@ public final class SchemaLayeringCheck {
                       WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
                         AND ext.objid = v.oid AND ext.deptype = 'e'
                   )
-
+                
                 UNION
-
+                
                 SELECT dep_n.nspname, v.relname, ref_n.nspname, ref_p.proname
                 FROM pg_catalog.pg_rewrite AS r
                 JOIN pg_catalog.pg_class AS v ON v.oid = r.ev_class
@@ -324,9 +324,9 @@ public final class SchemaLayeringCheck {
                       WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
                         AND ext.objid = v.oid AND ext.deptype = 'e'
                   )
-
+                
                 UNION
-
+                
                 SELECT dep_n.nspname, dep_p.proname, ref_n.nspname, ref_p.proname
                 FROM pg_catalog.pg_depend AS d
                 JOIN pg_catalog.pg_proc AS dep_p
@@ -344,9 +344,9 @@ public final class SchemaLayeringCheck {
                       WHERE ext.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
                         AND ext.objid = dep_p.oid AND ext.deptype = 'e'
                   )
-
+                
                 UNION
-
+                
                 SELECT dep_n.nspname,
                        COALESCE(c.relname, t.typname) || '.' || con.conname,
                        ref_n.nspname,
@@ -379,7 +379,7 @@ public final class SchemaLayeringCheck {
                       WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
                         AND ext.objid = c.oid AND ext.deptype = 'e'
                   )
-
+                
                 ORDER BY 1, 2, 3, 4
                 """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {

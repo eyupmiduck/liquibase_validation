@@ -4,11 +4,7 @@ import io.github.eyupmiduck.changelogvalidator.ChangelogIncludes;
 import io.github.eyupmiduck.changelogvalidator.ChangelogValidator;
 import io.github.eyupmiduck.changelogvalidator.XmlDocuments;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlNormalizer;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.EntityReference;
-import org.w3c.dom.NodeList;
-import org.w3c.dom.Text;
+import org.w3c.dom.*;
 
 import java.io.File;
 import java.io.IOException;

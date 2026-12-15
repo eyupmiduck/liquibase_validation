@@ -207,6 +207,52 @@ public final class Linter {
     }
 
     /**
+     * Computes the zero-based offset of each line start once, so a line/column
+     * location can be checked against a suppression's statement span even when
+     * several statements share a line.
+     */
+    private static int[] lineStarts(String sql) {
+        List<Integer> starts = new ArrayList<>();
+        starts.add(0);
+        for (int i = 0; i < sql.length(); i++) {
+            char current = sql.charAt(i);
+            if (current == '\n') {
+                starts.add(i + 1);
+            } else if (current == '\r') {
+                if (i + 1 < sql.length() && sql.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                starts.add(i + 1);
+            }
+        }
+        return starts.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static List<UnitRange> ranges(List<SqlUnit> units) {
+        List<UnitRange> ranges = new ArrayList<>();
+        for (SqlUnit unit : units) {
+            int prefix = unit.source().isInline()
+                    ? unit.source().line() - 1 + unit.source().column() - 1
+                    : 0;
+            int start = Integer.MAX_VALUE;
+            int end = 0;
+            for (Token token : unit.tokens()) {
+                if (token.startOffset() < prefix) {
+                    continue;
+                }
+                start = Math.min(start, token.line());
+                end = Math.max(end, endLine(token));
+            }
+            if (start == Integer.MAX_VALUE) {
+                start = unit.source().line();
+                end = start;
+            }
+            ranges.add(new UnitRange(unit.file(), start, end));
+        }
+        return List.copyOf(ranges);
+    }
+
+    /**
      * Runs every enabled rule over {@code changeSets}.
      *
      * @param changeSets the changesets
@@ -485,52 +531,6 @@ public final class Linter {
             return new int[]{directive.startOffset(), directive.endOffset()};
         }
         return new int[]{target.startOffset(), target.endOffset()};
-    }
-
-    /**
-     * Computes the zero-based offset of each line start once, so a line/column
-     * location can be checked against a suppression's statement span even when
-     * several statements share a line.
-     */
-    private static int[] lineStarts(String sql) {
-        List<Integer> starts = new ArrayList<>();
-        starts.add(0);
-        for (int i = 0; i < sql.length(); i++) {
-            char current = sql.charAt(i);
-            if (current == '\n') {
-                starts.add(i + 1);
-            } else if (current == '\r') {
-                if (i + 1 < sql.length() && sql.charAt(i + 1) == '\n') {
-                    i++;
-                }
-                starts.add(i + 1);
-            }
-        }
-        return starts.stream().mapToInt(Integer::intValue).toArray();
-    }
-
-    private static List<UnitRange> ranges(List<SqlUnit> units) {
-        List<UnitRange> ranges = new ArrayList<>();
-        for (SqlUnit unit : units) {
-            int prefix = unit.source().isInline()
-                    ? unit.source().line() - 1 + unit.source().column() - 1
-                    : 0;
-            int start = Integer.MAX_VALUE;
-            int end = 0;
-            for (Token token : unit.tokens()) {
-                if (token.startOffset() < prefix) {
-                    continue;
-                }
-                start = Math.min(start, token.line());
-                end = Math.max(end, endLine(token));
-            }
-            if (start == Integer.MAX_VALUE) {
-                start = unit.source().line();
-                end = start;
-            }
-            ranges.add(new UnitRange(unit.file(), start, end));
-        }
-        return List.copyOf(ranges);
     }
 
     private boolean inUnits(List<UnitRange> ranges, Path file, int line) {
