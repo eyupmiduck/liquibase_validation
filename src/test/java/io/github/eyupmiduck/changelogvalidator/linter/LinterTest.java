@@ -178,6 +178,25 @@ class LinterTest {
     }
 
     /**
+     * An unterminated string literal produces a built-in error finding instead
+     * of silently hiding the rest of the source from the rules.
+     */
+    @Test
+    void reportsLexerErrors() throws IOException {
+        List<Finding> findings = Linter.withRules(
+                        io.github.eyupmiduck.changelogvalidator.linter.rules.Rules.all((Integer) null))
+                .lint(List.of(inlineChangeSet("SELECT 'x;\nALTER TABLE t ADD COLUMN c int;")));
+
+        List<Finding> lexErrors = findings.stream()
+                .filter(finding -> finding.ruleId().equals("sql-lex-error"))
+                .toList();
+        assertEquals(1, lexErrors.size(), findings.toString());
+        assertEquals(Severity.ERROR, lexErrors.getFirst().severity());
+        assertEquals(1, lexErrors.getFirst().line());
+        assertEquals(8, lexErrors.getFirst().column());
+    }
+
+    /**
      * A file-based source is read and reported against the SQL file, and inline
      * self-closing sources are not read.
      */

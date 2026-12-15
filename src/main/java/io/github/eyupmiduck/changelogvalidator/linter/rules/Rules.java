@@ -61,7 +61,8 @@ public final class Rules {
                 new RequireNotValidConstraintRule(),
                 new RequireIfExistsOnDropRule(),
                 new ChangesetAuthorRequiredRule(),
-                new ChangesetFileNameMatchesIdRule());
+                new ChangesetFileNameMatchesIdRule(),
+                new SqlLexErrorRule());
     }
 
     /**

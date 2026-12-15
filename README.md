@@ -171,6 +171,7 @@ the rule metadata; `RuleDocumentationTest` fails when it drifts.
 | [`require-if-exists-on-drop`](#require-if-exists-on-drop)                         | warning  | opt-in  | a supported `DROP` without `IF EXISTS`                                                                     |
 | [`changeset-author-required`](#changeset-author-required)                         | error    | on      | a changeset without a non-blank `author`                                                                   |
 | [`changeset-file-name-matches-id`](#changeset-file-name-matches-id)               | error    | on      | a numbered changeset whose SQL or rollback path does not match its id                                      |
+| [`sql-lex-error`](#sql-lex-error)                                                 | error    | on      | SQL input the lexer could not classify                                                                     |
 | [`changeset-id-unique`](#changeset-id-unique)                                     | error    | on      | a duplicate changeset id/author/file identity (whole-graph rule)                                           |
 | [`project-duplicate-object`](#project-duplicate-object)                           | warning  | opt-in  | a table, index, column or constraint name declared twice                                                   |
 | [`project-foreign-key-target`](#project-foreign-key-target)                       | warning  | opt-in  | a foreign key whose referenced table is never created                                                      |
@@ -574,6 +575,15 @@ ids have their own path convention and are left to `ChangelogLayoutContract`.
     <sqlFile path="sql_changes/002-create.sql" relativeToChangelogFile="true"/>
 </changeSet>
 ```
+
+#### sql-lex-error
+
+An unterminated string, dollar quote, quoted identifier or block comment, or an
+unclassifiable character, becomes an `ERROR` token in the lexer. One such token
+can swallow the rest of a source, leaving every token rule blind to the
+statements after it. This rule reports that token at its line and column,
+including in re-lexed `DO` block and stored-routine bodies, so a lexing failure
+fails the run instead of looking clean. It is an error and on by default.
 
 #### changeset-id-unique
 
