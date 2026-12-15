@@ -107,6 +107,26 @@ class LinterTest {
     }
 
     /**
+     * A CRLF SQL file reports findings on the same line and column as its LF
+     * equivalent.
+     */
+    @Test
+    void reportsLinesAndColumnsForCrlfFiles() throws IOException {
+        Path sqlFile = tempDir.resolve("crlf.sql");
+        Files.writeString(sqlFile, "SELECT 1\r\nFROM t\r\nWHERE bad = 1\r\n");
+        ChangeSet changeSet = new ChangeSet("cs-crlf", "me", tempDir.resolve("changelog.xml"), true, false,
+                null, null, null,
+                List.of(new SqlSource(SqlSource.Kind.SQL_FILE, sqlFile, null, true, ";", true, null)),
+                false, List.of());
+
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(List.of(changeSet));
+
+        assertEquals(1, findings.size());
+        assertEquals(3, findings.get(0).line());
+        assertEquals(7, findings.get(0).column());
+    }
+
+    /**
      * A file-based source is read and reported against the SQL file, and inline
      * self-closing sources are not read.
      */

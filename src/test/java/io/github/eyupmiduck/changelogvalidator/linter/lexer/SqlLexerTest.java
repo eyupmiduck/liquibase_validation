@@ -455,6 +455,22 @@ class SqlLexerTest {
     }
 
     /**
+     * A CRLF line break is one line break, so tokens after it carry the next
+     * line number and the column counts from one on that line.
+     */
+    @Test
+    void treatsCrlfAsOneLineBreak() {
+        List<Token> tokens = SqlLexer.tokenize("SELECT 1\r\nFROM t\r\n  x");
+        Token from = tokens.stream().filter(token -> token.matchesKeyword("FROM")).findFirst().orElseThrow();
+        Token x = tokens.stream().filter(token -> token.matchesKeyword("x")).findFirst().orElseThrow();
+
+        assertEquals(2, from.line());
+        assertEquals(1, from.column());
+        assertEquals(3, x.line());
+        assertEquals(3, x.column());
+    }
+
+    /**
      * Unicode-escape strings and identifiers are tokenized as their plain forms;
      * the optional UESCAPE clause is separate and the escapes stay literal.
      */

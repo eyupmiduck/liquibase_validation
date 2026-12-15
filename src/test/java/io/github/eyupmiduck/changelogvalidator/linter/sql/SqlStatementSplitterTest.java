@@ -260,6 +260,28 @@ class SqlStatementSplitterTest {
     }
 
     /**
+     * Dollar-quote delimiter splitting handles LF, CRLF and CR line endings the
+     * same way, and keeps the line scan and lexer line counters in agreement.
+     */
+    @ParameterizedTest(name = "line ending {0}")
+    @MethodSource("lineEndings")
+    void splitsOnDollarQuoteDelimiterWithEveryLineEnding(String lineEnding) {
+        String sql = String.join(lineEnding, "SELECT 1", "$$", "SELECT 2", "$$", "SELECT 3");
+
+        List<SqlStatement> statements = SqlStatementSplitter.split(sql, true, "$$", true);
+
+        assertEquals(3, statements.size(), statements.toString());
+        assertEquals("SELECT 1", statements.get(0).text());
+        assertEquals("SELECT 2", statements.get(1).text());
+        assertEquals("SELECT 3", statements.get(2).text());
+        assertEquals(sql.indexOf("SELECT 3"), statements.get(2).startOffset());
+    }
+
+    private static Stream<String> lineEndings() {
+        return Stream.of("\n", "\r\n", "\r");
+    }
+
+    /**
      * A tagged dollar-quote delimiter is supported too.
      */
     @Test
