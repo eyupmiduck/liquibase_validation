@@ -35,7 +35,6 @@ jobs:
         # project's own tests are exercised on every supported major, not only
         # the default.
         postgres:
-          - "postgres:16-alpine"
           - "postgres:17-alpine"
           - "postgres:18-alpine"
           - "postgres:19-alpine"
