@@ -58,7 +58,13 @@ public final class RoutineBodies {
         return List.copyOf(bodies);
     }
 
-    private static List<Body> find(SqlUnit unit) {
+    /**
+     * Finds every routine body in one unit.
+     *
+     * @param unit the SQL unit
+     * @return the bodies, in declaration order
+     */
+    public static List<Body> find(SqlUnit unit) {
         List<Token> tokens = unit.tokens().stream().filter(token -> !token.isTrivia()).toList();
         // A routine-body source is not split by Liquibase, so its statement list
         // is the whole body. For ordinary SQL, the derived commands are the

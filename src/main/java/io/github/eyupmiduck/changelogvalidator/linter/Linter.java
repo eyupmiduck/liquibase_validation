@@ -250,8 +250,7 @@ public final class Linter {
         if (anyChangesetRule || anyAnalysisRule) {
             for (ChangeSet changeSet : project.changesets()) {
                 RuleContext context = context(changeSet);
-                ContextInfo info = new ContextInfo(context,
-                        ranges(context.forward()), ranges(context.rollback()));
+                ContextInfo info = new ContextInfo(ranges(context.forward()), ranges(context.rollback()));
                 analyzed.add(new ProjectAnalysisRule.AnalyzedChangeSet(changeSet, context));
                 List<Suppression> suppressions = suppressions(context);
                 suppressionsByChangeSet.put(changeSet, suppressions);
@@ -264,7 +263,7 @@ public final class Linter {
                         List<Rule.Violation> violations = Objects.requireNonNull(rule.check(context),
                                 () -> "rule " + rule.id() + " returned null from check()");
                         for (Rule.Violation violation : violations) {
-                            Direction direction = direction(rule, info, violation);
+                            Direction direction = direction(info, violation);
                             if (suppressed(suppressions, rule.id(), violation.file(),
                                     violation.line(), violation.column(), direction)) {
                                 continue;
@@ -384,12 +383,12 @@ public final class Linter {
         for (SqlUnit unit : units) {
             Set<String> seen = new HashSet<>();
             scanSuppressions(unit.tokens(), unit, rollback, seen, suppressions);
-            for (RoutineBodies.Body body : RoutineBodies.find(List.of(unit))) {
+            for (RoutineBodies.Body body : RoutineBodies.find(unit)) {
                 if (body.kind() != RoutineBodies.Kind.UNKNOWN) {
                     scanSuppressions(body.tokens(), unit, rollback, seen, suppressions);
                 }
             }
-            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+            for (DoBodies.Body body : DoBodies.find(unit)) {
                 scanSuppressions(body.tokens(), unit, rollback, seen, suppressions);
             }
         }
@@ -543,7 +542,7 @@ public final class Linter {
         return false;
     }
 
-    private Direction direction(Rule rule, ContextInfo info, Rule.Violation violation) {
+    private Direction direction(ContextInfo info, Rule.Violation violation) {
         boolean forward = inUnits(info.forwardRanges(), violation.file(), violation.line());
         boolean rollback = inUnits(info.rollbackRanges(), violation.file(), violation.line());
         if (forward && !rollback) {
@@ -552,18 +551,9 @@ public final class Linter {
         if (rollback && !forward) {
             return Direction.ROLLBACK;
         }
-        SideResults side = info.sideResults().computeIfAbsent(rule.id(), id -> new SideResults(
-                rule.check(new RuleContext(info.context().changeSet(), info.context().forward(), List.of())),
-                rule.check(new RuleContext(info.context().changeSet(), List.of(), info.context().rollback()))));
-        boolean inForward = side.forward().contains(violation);
-        boolean inRollback = side.rollback().contains(violation);
-        if (inForward && !inRollback) {
-            return Direction.FORWARD;
-        }
-        if (inRollback && !inForward) {
-            return Direction.ROLLBACK;
-        }
-        if (inForward) {
+        if (forward) {
+            // Both directions have SQL on this line; fail closed rather than
+            // letting one direction's suppression hide the other's finding.
             return Direction.AMBIGUOUS;
         }
         return Direction.BOTH;
@@ -656,39 +646,13 @@ public final class Linter {
         }
     }
 
-    private static final class SideResults {
-        private final List<Rule.Violation> forward;
-        private final List<Rule.Violation> rollback;
-
-        private SideResults(List<Rule.Violation> forward, List<Rule.Violation> rollback) {
-            this.forward = forward;
-            this.rollback = rollback;
-        }
-
-        private List<Rule.Violation> forward() {
-            return forward;
-        }
-
-        private List<Rule.Violation> rollback() {
-            return rollback;
-        }
-    }
-
     private static final class ContextInfo {
-        private final RuleContext context;
         private final List<UnitRange> forwardRanges;
         private final List<UnitRange> rollbackRanges;
-        private final Map<String, SideResults> sideResults = new HashMap<>();
 
-        private ContextInfo(RuleContext context, List<UnitRange> forwardRanges,
-                            List<UnitRange> rollbackRanges) {
-            this.context = context;
+        private ContextInfo(List<UnitRange> forwardRanges, List<UnitRange> rollbackRanges) {
             this.forwardRanges = forwardRanges;
             this.rollbackRanges = rollbackRanges;
-        }
-
-        private RuleContext context() {
-            return context;
         }
 
         private List<UnitRange> forwardRanges() {
@@ -697,10 +661,6 @@ public final class Linter {
 
         private List<UnitRange> rollbackRanges() {
             return rollbackRanges;
-        }
-
-        private Map<String, SideResults> sideResults() {
-            return sideResults;
         }
     }
 

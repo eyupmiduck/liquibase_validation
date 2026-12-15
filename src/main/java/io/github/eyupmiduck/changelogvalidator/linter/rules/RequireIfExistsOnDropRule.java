@@ -75,7 +75,7 @@ public final class RequireIfExistsOnDropRule implements Rule {
             for (SqlStatement statement : unit.statements()) {
                 scan(RuleSupport.nonTriviaWithin(unit.tokens(), statement), unit, violations);
             }
-            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+            for (DoBodies.Body body : DoBodies.find(unit)) {
                 scan(body.tokens().stream().filter(token -> !token.isTrivia()).toList(), unit, violations);
             }
         }

@@ -219,7 +219,7 @@ public final class BlockRawAlterTableRule implements Rule {
             for (SqlStatement statement : unit.commands()) {
                 collect(RuleSupport.nonTriviaWithin(unit.tokens(), statement), unit, violations);
             }
-            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+            for (DoBodies.Body body : DoBodies.find(unit)) {
                 collect(body.tokens().stream().filter(token -> !token.isTrivia()).toList(), unit, violations);
             }
         }

@@ -117,7 +117,7 @@ final class RuleSupport {
      * @return the routine bodies to inspect
      */
     static List<RoutineBodies.Body> routineBodies(SqlUnit unit) {
-        List<RoutineBodies.Body> bodies = RoutineBodies.find(List.of(unit));
+        List<RoutineBodies.Body> bodies = RoutineBodies.find(unit);
         if (unit.source().kind() == SqlSource.Kind.ROUTINE_BODY) {
             return bodies;
         }

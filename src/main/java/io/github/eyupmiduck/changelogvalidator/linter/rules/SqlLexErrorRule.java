@@ -118,7 +118,7 @@ public final class SqlLexErrorRule implements Rule {
                     collectToken(token, unit, violations);
                 }
             }
-            for (RoutineBodies.Body body : RoutineBodies.find(List.of(unit))) {
+            for (RoutineBodies.Body body : RoutineBodies.find(unit)) {
                 if (body.kind() == RoutineBodies.Kind.UNKNOWN) {
                     continue;
                 }
