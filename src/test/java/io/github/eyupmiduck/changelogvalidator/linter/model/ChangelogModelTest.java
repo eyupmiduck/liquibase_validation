@@ -298,7 +298,7 @@ class ChangelogModelTest {
 
         SqlSource inline = defaults.sqlSources().get(0);
         assertTrue(inline.splitStatements());
-        assertEquals(";", inline.endDelimiter());
+        assertNull(inline.endDelimiter());
         assertFalse(inline.stripComments());
         assertFalse(defaults.rollbackDefined());
         assertTrue(defaults.rollbackSources().isEmpty());
@@ -757,8 +757,7 @@ class ChangelogModelTest {
     void rejectsMissingComponents() {
         assertThrows(NullPointerException.class,
                 () -> new SqlSource(null, null, "x", true, ";", false, null));
-        assertThrows(NullPointerException.class,
-                () -> new SqlSource(SqlSource.Kind.INLINE_SQL, null, "x", true, null, false, null));
+        assertNull(new SqlSource(SqlSource.Kind.INLINE_SQL, null, "x", true, null, false, null).endDelimiter());
         assertThrows(NullPointerException.class,
                 () -> new ChangeSet(null, "a", master, true, false, null, null, null, List.of(), false, List.of()));
         assertThrows(NullPointerException.class,

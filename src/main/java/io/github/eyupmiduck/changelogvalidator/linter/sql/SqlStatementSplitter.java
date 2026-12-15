@@ -18,9 +18,13 @@ import java.util.Set;
  * not end a statement. This is stricter than Liquibase's textual splitter and
  * matches the practical case of a single statement per changeset.
  *
- * <p>Defaults follow Liquibase: {@code splitStatements} is on and the
- * {@code endDelimiter} is {@code ;}. Comments and directives are removed from
- * the returned text by default so a rule cannot match a keyword that only
+ * <p>Defaults follow Liquibase: {@code splitStatements} is on and the absent
+ * {@code endDelimiter} splits on {@code ;} and on a line containing only
+ * {@code GO} or {@code /}, while suppressing delimiters between
+ * {@code BEGIN} and {@code END} (for a SQL-standard {@code BEGIN ATOMIC}
+ * body). An explicit delimiter replaces that default; explicit {@code ;} does
+ * not split on {@code GO} or {@code /}. Comments and directives are removed
+ * from the returned text by default so a rule cannot match a keyword that only
  * appears in a comment.
  *
  * <p>Delimiter handling:
@@ -73,7 +77,7 @@ public final class SqlStatementSplitter {
      * @return the statements, in input order, without empty fragments
      */
     public static List<SqlStatement> split(String sql) {
-        return split(sql, true, DEFAULT_END_DELIMITER, true);
+        return split(sql, true, null, true);
     }
 
     /**
@@ -82,8 +86,10 @@ public final class SqlStatementSplitter {
      * @param sql             the SQL to split
      * @param splitStatements whether to split on the delimiter; when false the
      *                        whole input is one statement
-     * @param endDelimiter    the delimiter, or {@code null} for {@code ;}; an
-     *                        empty string disables splitting
+     * @param endDelimiter    the delimiter, or {@code null} for Liquibase's
+     *                        implicit default ({@code ;} plus line-only
+     *                        {@code GO}/{@code /} and {@code BEGIN ... END}
+     *                        suppression); an empty string disables splitting
      * @param stripComments   whether comments and directives inside the statement
      *                        (between its first and last non-trivia tokens) are
      *                        removed from the statement text
@@ -102,8 +108,10 @@ public final class SqlStatementSplitter {
      * @param tokens          the tokens of {@code sql}, in order
      * @param splitStatements whether to split on the delimiter; when false the
      *                        whole input is one statement
-     * @param endDelimiter    the delimiter, or {@code null} for {@code ;}; an
-     *                        empty string disables splitting
+     * @param endDelimiter    the delimiter, or {@code null} for Liquibase's
+     *                        implicit default ({@code ;} plus line-only
+     *                        {@code GO}/{@code /} and {@code BEGIN ... END}
+     *                        suppression); an empty string disables splitting
      * @param stripComments   whether comments and directives inside the statement
      *                        (between its first and last non-trivia tokens) are
      *                        removed from the statement text
@@ -126,8 +134,10 @@ public final class SqlStatementSplitter {
      * @param tokens          the tokens of {@code sql}, in order
      * @param splitStatements whether to split on the delimiter; when false the
      *                        whole input is one statement
-     * @param endDelimiter    the delimiter, or {@code null} for {@code ;}; an
-     *                        empty string disables splitting
+     * @param endDelimiter    the delimiter, or {@code null} for Liquibase's
+     *                        implicit default ({@code ;} plus line-only
+     *                        {@code GO}/{@code /} and {@code BEGIN ... END}
+     *                        suppression); an empty string disables splitting
      * @param stripComments   whether comments and directives inside the statement
      *                        (between its first and last non-trivia tokens) are
      *                        removed from the statement text
@@ -135,7 +145,8 @@ public final class SqlStatementSplitter {
      */
     public static SplitResult splitWithTokens(String sql, List<Token> tokens, boolean splitStatements,
                                               String endDelimiter, boolean stripComments) {
-        String delimiter = endDelimiter == null ? DEFAULT_END_DELIMITER : endDelimiter.strip();
+        boolean implicitDefault = endDelimiter == null;
+        String delimiter = implicitDefault ? DEFAULT_END_DELIMITER : endDelimiter.strip();
         if (splitStatements) {
             validateDelimiter(delimiter);
         }
@@ -145,9 +156,23 @@ public final class SqlStatementSplitter {
         List<SqlStatement> statements = new ArrayList<>();
         int start = -1;
         int lastEnd = -1;
+        int beginDepth = 0;
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
-            if (splitStatements && isDelimiter(tokens, index, delimiter)) {
+            if (splitStatements && token.type() == TokenType.WORD) {
+                if (token.matchesKeyword("BEGIN")
+                        && !isBeginException(nextNonTrivia(tokens, index))) {
+                    beginDepth++;
+                } else if (token.matchesKeyword("END") && beginDepth > 0
+                        && !isEndException(nextNonTrivia(tokens, index))) {
+                    beginDepth--;
+                }
+            }
+            boolean delimiterToken = splitStatements && beginDepth == 0
+                    && (implicitDefault
+                    ? isImplicitDefaultDelimiter(tokens, index)
+                    : isDelimiter(tokens, index, delimiter));
+            if (delimiterToken) {
                 addIfNotEmpty(statements, sql, tokens, start, lastEnd, stripComments);
                 start = -1;
                 lastEnd = -1;
@@ -163,6 +188,43 @@ public final class SqlStatementSplitter {
         }
         addIfNotEmpty(statements, sql, tokens, start, lastEnd, stripComments);
         return new SplitResult(statements, tokens);
+    }
+
+    private static Token nextNonTrivia(List<Token> tokens, int index) {
+        for (int i = index + 1; i < tokens.size(); i++) {
+            if (!tokens.get(i).isTrivia()) {
+                return tokens.get(i);
+            }
+        }
+        return null;
+    }
+
+    private static boolean isBeginException(Token next) {
+        return next != null && (next.matchesKeyword("TRANSACTION")
+                || next.matchesKeyword("TRANS")
+                || next.matchesKeyword("TRAN")
+                || next.matchesKeyword("DIALOG")
+                || next.matchesKeyword("CONVERSATION")
+                || next.matchesKeyword("DISTRIBUTED"));
+    }
+
+    private static boolean isEndException(Token next) {
+        return next != null && (next.matchesKeyword("TRANSACTION")
+                || next.matchesKeyword("TRANS")
+                || next.matchesKeyword("TRAN"));
+    }
+
+    private static boolean isImplicitDefaultDelimiter(List<Token> tokens, int index) {
+        Token token = tokens.get(index);
+        if (token.type() == TokenType.PUNCTUATION && token.text().equals(";")) {
+            return true;
+        }
+        if ((token.matchesKeyword("GO")
+                || (token.type() == TokenType.OPERATOR && token.text().equals("/")))
+                && isAloneOnLine(tokens, index)) {
+            return true;
+        }
+        return false;
     }
 
     /**

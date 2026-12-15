@@ -121,6 +121,33 @@ class SqlStatementSplitterTest {
     }
 
     /**
+     * An absent delimiter uses Liquibase's implicit default: semicolons plus a
+     * line containing only GO or /, while an explicit semicolon does not split
+     * on GO or /.
+     */
+    @Test
+    void absentEndDelimiterSplitsOnSemicolonGoAndSlash() {
+        assertEquals(2, SqlStatementSplitter.split("SELECT 1; SELECT 2", true, null, true).size());
+        assertEquals(2, SqlStatementSplitter.split("SELECT 1\nGO\nSELECT 2", true, null, true).size());
+        assertEquals(2, SqlStatementSplitter.split("SELECT 1\n/\nSELECT 2", true, null, true).size());
+        assertEquals(1, SqlStatementSplitter.split("SELECT 1\n/\nSELECT 2", true, ";", true).size());
+        assertEquals(1, SqlStatementSplitter.split("SELECT 1\nGO\nSELECT 2", true, ";", true).size());
+    }
+
+    /**
+     * A SQL-standard BEGIN ATOMIC body is one statement even though its body
+     * contains semicolons, while BEGIN TRANSACTION is not treated as a body.
+     */
+    @Test
+    void keepsBeginEndBodiesAsOneStatement() {
+        String beginAtomic = "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END;";
+        assertEquals(1, SqlStatementSplitter.split(beginAtomic, true, null, true).size());
+
+        assertEquals(3, SqlStatementSplitter.split("BEGIN TRANSACTION; SELECT 1; COMMIT;",
+                true, null, true).size());
+    }
+
+    /**
      * An explicit delimiter replaces the default. A word delimiter is honoured
      * only at the end of its line, matching Liquibase.
      */

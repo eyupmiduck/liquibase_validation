@@ -160,6 +160,61 @@ class LinterTest {
     }
 
     /**
+     * An absent endDelimiter splits on a line containing only / (or GO), so two
+     * concurrent index statements separated by / are counted as two statements.
+     */
+    @Test
+    void lintsAbsentDefaultDelimiterLikeLiquibase() throws IOException {
+        Path master = tempDir.resolve("delimiter-master.xml");
+        Files.writeString(master, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog">
+                    <changeSet id="001-x" author="a" runInTransaction="false" dbms="postgresql">
+                        <sql>CREATE INDEX CONCURRENTLY i_a ON t (a)
+                /
+                CREATE INDEX CONCURRENTLY i_b ON t (b)</sql>
+                        <rollback/>
+                    </changeSet>
+                </databaseChangeLog>
+                """);
+
+        ChangelogProject project = ChangelogModel.project(tempDir, master);
+        List<Finding> findings = Linter.withRules(
+                io.github.eyupmiduck.changelogvalidator.linter.rules.Rules.all((Integer) null)).lint(project);
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.ruleId().equals("changeset-single-statement")),
+                findings.toString());
+    }
+
+    /**
+     * A BEGIN ATOMIC sqlFile body is one command, so a non-transactional
+     * changeset does not get a spurious multi-statement warning.
+     */
+    @Test
+    void countsBeginAtomicSqlFileAsOneCommand() throws IOException {
+        Path body = tempDir.resolve("fn.sql");
+        Files.writeString(body, "CREATE FUNCTION app.f() RETURNS int LANGUAGE sql BEGIN ATOMIC"
+                + " SELECT 1; SELECT 2; END;");
+        Path master = tempDir.resolve("begin-atomic-master.xml");
+        Files.writeString(master, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog">
+                    <changeSet id="001-fn" author="a" runInTransaction="false" dbms="postgresql">
+                        <sqlFile path="fn.sql" relativeToChangelogFile="true"/>
+                        <rollback/>
+                    </changeSet>
+                </databaseChangeLog>
+                """);
+        LinterConfig config = new LinterConfig(null, Severity.ERROR, List.of(),
+                List.of("changeset-prefer-single-statement"), Map.of());
+        Linter linter = new Linter(List.of(
+                new io.github.eyupmiduck.changelogvalidator.linter.rules.PreferSingleStatementRule()), config);
+        ChangelogProject project = ChangelogModel.project(tempDir, master);
+
+        assertTrue(linter.lint(project).isEmpty());
+    }
+
+    /**
      * With a dollar-quote endDelimiter, statements after a delimiter line still
      * expose tokens to rules instead of sitting inside a phantom dollar string.
      */

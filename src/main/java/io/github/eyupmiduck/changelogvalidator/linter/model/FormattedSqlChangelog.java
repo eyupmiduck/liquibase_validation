@@ -391,14 +391,14 @@ public final class FormattedSqlChangelog {
                     ? List.of()
                     : List.of(new SqlSource(SqlSource.Kind.INLINE_SQL, null, forward.toString(),
                     booleanAttribute(attributes, "splitStatements", true, file),
-                    stringAttribute(attributes, "endDelimiter", ";"),
+                    stringAttribute(attributes, "endDelimiter", null),
                     booleanAttribute(attributes, "stripComments", false, file),
                     null, Math.max(forwardLine, 1)));
             List<SqlSource> rollbackSources = !rollbackDefined || rollback.toString().isBlank()
                     ? List.of()
                     : List.of(new SqlSource(SqlSource.Kind.INLINE_SQL, null, rollback.toString(),
                     booleanAttribute(attributes, "rollbackSplitStatements", true, file),
-                    stringAttribute(attributes, "rollbackEndDelimiter", ";"),
+                    stringAttribute(attributes, "rollbackEndDelimiter", null),
                     booleanAttribute(attributes, "rollbackStripComments", false, file),
                     null, Math.max(rollbackLine, 1)));
             changesets.add(new ChangeSet(

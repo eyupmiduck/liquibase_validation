@@ -54,7 +54,6 @@ import java.util.regex.Pattern;
  */
 public final class ChangelogModel {
 
-    private static final String DEFAULT_END_DELIMITER = ";";
     private static final Pattern INTEGER = Pattern.compile("-?\\d+");
     private static final Pattern INTEGER_OR_DECIMAL = Pattern.compile("-?\\d+(?:\\.\\d+)?");
 
@@ -223,7 +222,7 @@ public final class ChangelogModel {
         accumulator.files.add(sqlFile);
         String id = root.relativize(normalized).toString().replace(File.separatorChar, '/');
         SqlSource source = new SqlSource(SqlSource.Kind.SQL_FILE, normalized, null,
-                true, DEFAULT_END_DELIMITER, false, null, 1);
+                true, null, false, null, 1);
         ChangeSet changeSet = new ChangeSet(id, "includeAll", normalized, true, false,
                 null, null, null, List.of(source), false, List.of(),
                 new Normalisation(properties, List.of()), 1);
@@ -384,7 +383,7 @@ public final class ChangelogModel {
     }
 
     private static SqlSource inlineSql(String sql, int line) {
-        return new SqlSource(SqlSource.Kind.INLINE_SQL, null, sql, true, DEFAULT_END_DELIMITER, false, null, line);
+        return new SqlSource(SqlSource.Kind.INLINE_SQL, null, sql, true, null, false, null, line);
     }
 
     private static String structuredSql(Element change) {
@@ -1023,7 +1022,7 @@ public final class ChangelogModel {
             throws IOException {
         return element.hasAttribute("endDelimiter")
                 ? expandAttribute(element.getAttribute("endDelimiter"), "endDelimiter", properties, changelogFile)
-                : DEFAULT_END_DELIMITER;
+                : null;
     }
 
     private static boolean booleanAttribute(Element element, String name, boolean defaultValue) {

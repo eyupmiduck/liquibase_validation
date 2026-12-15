@@ -9,10 +9,13 @@ import java.util.Objects;
  * {@code <createProcedure>} or {@code <createFunction>}.
  *
  * <p>The split attributes are the effective values, following Liquibase:
- * {@code splitStatements} defaults to true, {@code endDelimiter} to {@code ;}
- * (an explicitly empty delimiter is preserved), and {@code stripComments} to
- * false. A routine body is never split, because Liquibase executes it as one
- * statement and {@code createProcedure}/{@code createFunction} do not accept
+ * {@code splitStatements} defaults to true, {@code endDelimiter} to
+ * {@code null} (the implicit default that splits on {@code ;} and on a line
+ * containing only {@code GO} or {@code /}, without splitting inside
+ * {@code BEGIN ... END}; an explicitly empty delimiter is preserved), and
+ * {@code stripComments} to false. A routine body is never split, because
+ * Liquibase executes it as one statement and
+ * {@code createProcedure}/{@code createFunction} do not accept
  * {@code splitStatements}. Liquibase's {@code stripComments} default is
  * change-type dependent; this model applies the {@code sql}/{@code sqlFile}
  * default, so a routine body inherits it too (see ADR 0003).
@@ -21,7 +24,8 @@ import java.util.Objects;
  * @param path            the resolved file path for file kinds, otherwise null
  * @param text            the inline SQL for inline sources, otherwise null
  * @param splitStatements whether Liquibase splits the SQL into statements
- * @param endDelimiter    the statement delimiter
+ * @param endDelimiter    the explicit statement delimiter, or {@code null} for
+ *                        Liquibase's implicit default
  * @param stripComments   whether Liquibase removes comments
  * @param dbms            the source-level dbms restriction, or null
  * @param line            the one-based line of the declaring XML element, or 1
@@ -37,7 +41,6 @@ public record SqlSource(Kind kind, Path path, String text, boolean splitStatemen
      */
     public SqlSource {
         Objects.requireNonNull(kind, "kind");
-        Objects.requireNonNull(endDelimiter, "endDelimiter");
         if (line < 1) {
             throw new IllegalArgumentException("line must be one-based, was " + line);
         }
@@ -74,7 +77,8 @@ public record SqlSource(Kind kind, Path path, String text, boolean splitStatemen
      * @param path            the resolved file path for file kinds, otherwise null
      * @param text            the inline SQL for inline sources, otherwise null
      * @param splitStatements whether Liquibase splits the SQL into statements
-     * @param endDelimiter    the statement delimiter
+     * @param endDelimiter    the explicit statement delimiter, or {@code null} for
+ *                        Liquibase's implicit default
      * @param stripComments   whether Liquibase removes comments
      * @param dbms            the source-level dbms restriction, or null
      */

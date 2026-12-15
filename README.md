@@ -98,11 +98,13 @@ attributes use `name:value` (not `=`) and booleans must be unquoted `true` or
 `false`; other spellings are rejected rather than silently flipping a
 transactional or ignore setting.
 
-Statement splitting supports the default `;`, a word delimiter such as `GO`, an
-operator delimiter such as `/` when it is alone on its line, and a dollar-quote
-delimiter such as `$$` or `$body$` on a line of its own. When a source sets
-`splitStatements="false"`, the rules still analyse its commands separately so a
-forbidden statement cannot hide behind another command.
+Statement splitting follows Liquibase: an absent `endDelimiter` splits on `;`
+and on a line containing only `GO` or `/`, and does not split inside a
+`BEGIN ... END` body such as `BEGIN ATOMIC`. An explicit delimiter replaces that
+default (`GO`, `/` alone on its line, or a dollar-quote delimiter such as `$$`
+or `$body$` on a line of its own). When a source sets `splitStatements="false"`,
+the rules still analyse its commands separately so a forbidden statement cannot
+hide behind another command.
 
 Run it with the executable jar (published to GitHub Packages as the `cli`
 classifier alongside the library), or from the library API:
