@@ -27,11 +27,11 @@ import java.util.stream.Stream;
  * system schemas are excluded, as are row data, OIDs, sequence
  * {@code last_value} and statistics, none of which are schema.
  *
- * <p>Coverage is intentionally partial: aggregates and window functions,
- * row-level security policies, rules, sequence ownership, column
- * storage/compression/statistics, inheritance, tablespaces, and user-defined
- * base or multirange types are not captured. See the README for the supported
- * object list and its limits, and
+ * <p>Coverage is intentionally partial: aggregates and window functions, rules,
+ * sequence ownership, column storage/compression/statistics, inheritance,
+ * tablespaces, user-defined base or multirange types, event triggers,
+ * publications and database-level grants are not captured. See the README for
+ * the supported object list and its limits, and
  * {@code docs/adr/0008-catalog-snapshot-scope.md} for the decision to keep this a
  * narrow helper for the upgrade and round-trip contracts rather than a general
  * schema-fingerprint utility.
@@ -72,6 +72,7 @@ public final class CatalogSnapshot {
 
     private static final List<String> QUERIES = List.of(
             schemaQuery(),
+            defaultAclQuery(),
             relationQuery(),
             columnQuery(),
             constraintQuery(),
@@ -81,6 +82,7 @@ public final class CatalogSnapshot {
             typeQuery(),
             functionQuery(),
             triggerQuery(),
+            policyQuery(),
             extensionQuery());
 
     private CatalogSnapshot() {
@@ -292,12 +294,27 @@ public final class CatalogSnapshot {
                 + "FROM pg_namespace n WHERE n.nspname = ANY (?)";
     }
 
+    private static String defaultAclQuery() {
+        return "SELECT 'default_acl/' || pg_get_userbyid(d.defaclrole) || '/' "
+                + "|| COALESCE(n.nspname, 'global') || '/' || d.defaclobjtype::text, "
+                + "jsonb_pretty(jsonb_build_object("
+                + "'role', pg_get_userbyid(d.defaclrole), "
+                + "'schema', n.nspname, "
+                + "'object_type', d.defaclobjtype::text, "
+                + "'acl', " + acl("d.defaclacl") + ")) "
+                + "FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace "
+                + "WHERE d.defaclnamespace = 0 OR n.nspname = ANY (?)";
+    }
+
     private static String relationQuery() {
         return "SELECT 'relation/' || n.nspname || '.' || c.relname, jsonb_pretty(jsonb_build_object("
                 + "'kind', CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned_table' "
                 + "WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' WHEN 'f' THEN 'foreign_table' END, "
                 + "'owner', pg_get_userbyid(c.relowner), "
                 + "'persistence', c.relpersistence, "
+                + "'row_security', c.relrowsecurity, "
+                + "'force_row_security', c.relforcerowsecurity, "
+                + "'replica_identity', c.relreplident, "
                 + "'view_definition', CASE WHEN c.relkind IN ('v', 'm') "
                 + "THEN " + lines("pg_get_viewdef(c.oid, true)") + " END, "
                 + "'partition_key', CASE WHEN c.relkind = 'p' THEN pg_get_partkeydef(c.oid) END, "
@@ -318,6 +335,7 @@ public final class CatalogSnapshot {
                 + "'collation', CASE WHEN a.attcollation <> t.typcollation "
                 + "THEN (SELECT col.collname FROM pg_collation col WHERE col.oid = a.attcollation) END, "
                 + "'default', pg_get_expr(ad.adbin, ad.adrelid), "
+                + "'acl', " + acl("a.attacl") + ", "
                 + "'comment', col_description(c.oid, a.attnum))) "
                 + "FROM pg_attribute a "
                 + "JOIN pg_class c ON c.oid = a.attrelid "
@@ -390,6 +408,7 @@ public final class CatalogSnapshot {
         return "SELECT 'type/' || n.nspname || '.' || t.typname, jsonb_pretty(jsonb_build_object("
                 + "'typtype', t.typtype, "
                 + "'owner', pg_get_userbyid(t.typowner), "
+                + "'acl', " + acl("t.typacl") + ", "
                 + "'comment', obj_description(t.oid, 'pg_type'), "
                 + "'attributes', CASE WHEN t.typtype = 'c' THEN (SELECT jsonb_agg(jsonb_build_object("
                 + "'name', a.attname, 'type', format_type(a.atttypid, a.atttypmod)) ORDER BY a.attnum) "
@@ -401,7 +420,8 @@ public final class CatalogSnapshot {
                 + "JOIN pg_namespace n ON n.oid = t.typnamespace "
                 + "LEFT JOIN pg_class c ON c.oid = t.typrelid "
                 + "LEFT JOIN pg_range r ON r.rngtypid = t.oid "
-                + "WHERE n.nspname = ANY (?) AND (t.typtype IN ('e', 'r') OR (t.typtype = 'c' AND c.relkind = 'c'))";
+                + "WHERE n.nspname = ANY (?) AND (t.typtype IN ('e', 'r') "
+                + "OR (t.typtype = 'c' AND c.relkind IN ('c', 'r', 'p')))";
     }
 
     private static String functionQuery() {
@@ -442,6 +462,23 @@ public final class CatalogSnapshot {
                 + "JOIN pg_class c ON c.oid = t.tgrelid "
                 + "JOIN pg_namespace n ON n.oid = c.relnamespace "
                 + "WHERE n.nspname = ANY (?) AND NOT t.tgisinternal";
+    }
+
+    private static String policyQuery() {
+        return "SELECT 'policy/' || n.nspname || '.' || c.relname || '.' || p.polname, "
+                + "jsonb_pretty(jsonb_build_object("
+                + "'command', p.polcmd, "
+                + "'permissive', p.polpermissive, "
+                + "'roles', COALESCE((SELECT jsonb_agg(CASE WHEN r.role_oid = 0 THEN 'PUBLIC' "
+                + "ELSE pg_get_userbyid(r.role_oid) END ORDER BY r.role_oid) "
+                + "FROM unnest(p.polroles) AS r(role_oid)), '[]'::jsonb), "
+                + "'using', pg_get_expr(p.polqual, p.polrelid), "
+                + "'check', pg_get_expr(p.polwithcheck, p.polrelid), "
+                + "'comment', obj_description(p.oid, 'pg_policy'))) "
+                + "FROM pg_policy p "
+                + "JOIN pg_class c ON c.oid = p.polrelid "
+                + "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                + "WHERE n.nspname = ANY (?)";
     }
 
     private static String extensionQuery() {

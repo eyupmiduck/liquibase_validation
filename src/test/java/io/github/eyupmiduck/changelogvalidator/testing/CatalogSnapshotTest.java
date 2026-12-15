@@ -130,6 +130,116 @@ class CatalogSnapshotTest extends PostgresTestBase {
         assertTrue(snapshot.get("constraint/fixture.widget.widget_pkey").contains("PRIMARY KEY"));
     }
 
+    private static void assertChanged(Map<String, String> before, Map<String, String> after, String key) {
+        assertTrue(after.containsKey(key), () -> "missing " + key + " in " + after.keySet());
+        assertNotEquals(before.get(key), after.get(key), () -> "expected " + key + " to change");
+    }
+
+    /**
+     * A default-privilege change is part of the capture, including a global
+     * entry with no schema.
+     */
+    @Test
+    void capturesDefaultPrivileges() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("ALTER DEFAULT PRIVILEGES REVOKE USAGE ON TYPES FROM PUBLIC");
+            statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + FIXTURE
+                    + " GRANT USAGE ON TYPES TO PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(key -> key.startsWith("default_acl/") && key.endsWith("/" + FIXTURE + "/T")),
+                report.unexpected().toString());
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(key -> key.startsWith("default_acl/") && key.endsWith("/global/T")),
+                report.unexpected().toString());
+    }
+
+    /**
+     * An enum type ACL is captured, so a PUBLIC grant or revoke cannot differ
+     * silently.
+     */
+    @Test
+    void capturesTypeAcls() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("REVOKE USAGE ON TYPE " + FIXTURE + ".color FROM PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        assertChanged(before, after, "type/" + FIXTURE + ".color");
+    }
+
+    /**
+     * A table row type's ACL is captured, because a grant on the row type does
+     * not appear on the relation's ACL.
+     */
+    @Test
+    void capturesTableRowTypeAcls() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("REVOKE USAGE ON TYPE " + FIXTURE + ".widget FROM PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        assertChanged(before, after, "type/" + FIXTURE + ".widget");
+    }
+
+    /**
+     * A column-level grant is captured, not just the relation ACL.
+     */
+    @Test
+    void capturesColumnAcls() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("GRANT SELECT (name) ON " + FIXTURE + ".widget TO PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        assertChanged(before, after, "column/" + FIXTURE + ".widget.name");
+    }
+
+    /**
+     * Row-level-security enablement and the replica identity are captured on the
+     * relation.
+     */
+    @Test
+    void capturesRowSecurityAndReplicaIdentity() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("ALTER TABLE " + FIXTURE + ".widget ENABLE ROW LEVEL SECURITY");
+            statement.execute("ALTER TABLE " + FIXTURE + ".widget REPLICA IDENTITY FULL");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        assertChanged(before, after, "relation/" + FIXTURE + ".widget");
+        assertTrue(after.get("relation/" + FIXTURE + ".widget").contains("\"row_security\": true"),
+                after.get("relation/" + FIXTURE + ".widget"));
+        assertTrue(after.get("relation/" + FIXTURE + ".widget").contains("\"replica_identity\": \"f\""),
+                after.get("relation/" + FIXTURE + ".widget"));
+    }
+
+    /**
+     * A row-level-security policy is captured as its own object.
+     */
+    @Test
+    void capturesPolicies() throws SQLException {
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("ALTER TABLE " + FIXTURE + ".widget ENABLE ROW LEVEL SECURITY");
+            statement.execute("CREATE POLICY widget_public_read ON " + FIXTURE + ".widget "
+                    + "FOR SELECT TO PUBLIC USING (true)");
+        }
+        Map<String, String> snapshot = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        String key = "policy/" + FIXTURE + ".widget.widget_public_read";
+        assertTrue(snapshot.containsKey(key), snapshot.keySet().toString());
+        assertTrue(snapshot.get(key).contains("\"roles\""), snapshot.get(key));
+        assertTrue(snapshot.get(key).contains("\"PUBLIC\""), snapshot.get(key));
+    }
+
     /**
      * Extension-owned objects (for example {@code citext}'s functions) are not
      * captured, even though they live in the captured {@code public} schema.

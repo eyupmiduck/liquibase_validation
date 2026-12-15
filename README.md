@@ -1211,14 +1211,17 @@ signature. Both captures are written one file per object under
 `diff -r` and uploaded as a build artifact. The comparison covers
 `managedSchemas()` and can be turned off with `catalogComparisonEnabled()`.
 
-The capture covers schemas, relations (tables, partitioned tables, views,
-materialized views and foreign tables), columns, constraints, indexes,
-sequences, domains, composite/enum/range types, functions and procedures,
-triggers, extensions, ACLs and comments. It deliberately does not cover
-aggregates and window functions, row-level security policies, rules, sequence
-ownership (`OWNED BY`), column storage/compression/statistics, inheritance,
-tablespaces, or user-defined base and multirange types; a difference in one of
-those is not detected by the catalog comparison.
+The capture covers schemas, database, schema and global default privileges,
+relations (tables, partitioned tables, views, materialized views and foreign
+tables) including row-security enablement, force row security and replica
+identity, columns and their ACLs, constraints, indexes, sequences, domains,
+composite/enum/range types and table row types with their ACLs, functions and
+procedures, triggers, row-level security policies, extensions, ACLs and
+comments. It deliberately does not cover aggregates and window functions, rules,
+sequence ownership (`OWNED BY`), column storage/compression/statistics,
+inheritance, tablespaces, user-defined base and multirange types, event
+triggers, publications or database-level grants; a difference in one of those is
+not detected by the catalog comparison.
 
 `CatalogSnapshot` is deliberately a narrow test-support helper for the upgrade
 and round-trip contracts, not a general schema-fingerprint utility. The decision

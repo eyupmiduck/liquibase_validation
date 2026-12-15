@@ -38,24 +38,27 @@ the two contracts or their tests, so nothing is removed for this decision.
 ## Supported objects
 
 Schemas; relations (tables, partitioned tables, views, materialized views and
-foreign tables); columns; constraints; indexes; sequences; domains;
-composite/enum/range types; functions and procedures (per signature); triggers;
-extensions; ACLs and comments. Extension-owned objects, the `liquibase`
-tracking schema and the system schemas are excluded, as are row data, OIDs,
-sequence `last_value` and statistics.
+foreign tables) with row-security enablement, force row security and replica
+identity; columns and their ACLs; constraints; indexes; sequences; domains;
+composite/enum/range types and table row types with their ACLs; functions and
+procedures (per signature); triggers; row-level security policies; extensions;
+database, schema and global default privileges; ACLs and comments.
+Extension-owned objects, the `liquibase` tracking schema and the system schemas
+are excluded, as are row data, OIDs, sequence `last_value` and statistics.
 
 ## Known gaps
 
 A difference in any of these is **not** detected by the catalog comparison:
 
 - aggregates and window functions;
-- row-level security policies;
 - rules;
 - sequence ownership (`OWNED BY`);
 - column storage, compression and statistics;
 - inheritance;
 - tablespaces;
-- user-defined base and multirange types.
+- user-defined base and multirange types;
+- event triggers, publications and database-level grants;
+- extensions installed outside a captured schema.
 
 ## Consequences
 
