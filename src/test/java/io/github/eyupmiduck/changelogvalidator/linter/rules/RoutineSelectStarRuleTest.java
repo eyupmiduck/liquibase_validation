@@ -82,6 +82,20 @@ class RoutineSelectStarRuleTest {
                 .check(context(SqlSource.Kind.SQL_FILE, "SELECT * FROM app.t;")).isEmpty());
     }
 
+    /**
+     * A routine declared inside a {@code <sql>} or {@code <sqlFile>} source gets
+     * the same body checks as a {@code createProcedure} source.
+     */
+    @Test
+    void checksRoutinesDeclaredInInlineAndFileSql() {
+        String sql = "CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$\n"
+                + "DECLARE total int;\n"
+                + "BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;";
+        for (SqlSource.Kind kind : List.of(SqlSource.Kind.INLINE_SQL, SqlSource.Kind.SQL_FILE)) {
+            assertEquals(1, new RoutineSelectStarRule().check(context(kind, sql)).size(), kind.name());
+        }
+    }
+
     @Test
     void ignoresAnotherDatabase() {
         SqlUnit unit = RuleTestSupport.unit(

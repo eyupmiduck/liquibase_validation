@@ -5,6 +5,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
 import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
+import io.github.eyupmiduck.changelogvalidator.linter.model.RoutineBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.model.SqlModification;
 import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
@@ -102,6 +103,43 @@ final class RuleSupport {
      */
     static boolean isDot(Token token) {
         return token.type() == TokenType.PUNCTUATION && token.text().equals(".");
+    }
+
+    /**
+     * Returns the routine bodies a rule should inspect in {@code unit}. A
+     * routine source keeps the bare-body fallback for a hand-written body
+     * fragment; an inline or file SQL unit only contributes recognised
+     * {@code CREATE FUNCTION}/{@code CREATE PROCEDURE} declarations, never a
+     * bare-body scan of unrelated SQL.
+     *
+     * @param unit the SQL unit
+     * @return the routine bodies to inspect
+     */
+    static List<RoutineBodies.Body> routineBodies(SqlUnit unit) {
+        List<RoutineBodies.Body> bodies = RoutineBodies.find(List.of(unit));
+        if (unit.source().kind() == SqlSource.Kind.ROUTINE_BODY) {
+            return bodies;
+        }
+        return bodies.stream()
+                .filter(body -> body.kind() != RoutineBodies.Kind.UNKNOWN)
+                .toList();
+    }
+
+    /**
+     * Returns whether {@code unit} contains a top-level
+     * {@code CREATE [OR REPLACE] FUNCTION}/{@code PROCEDURE} statement.
+     *
+     * @param unit the SQL unit
+     * @return {@code true} when a routine declaration is present
+     */
+    static boolean containsRoutineDeclaration(SqlUnit unit) {
+        for (SqlStatement statement : unit.commands()) {
+            List<Token> tokens = nonTriviaWithin(unit.tokens(), statement);
+            if (isRoutineDeclaration(tokens)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

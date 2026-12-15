@@ -309,8 +309,10 @@ a warning and opt-in.
 A PL/pgSQL body that uses `EXECUTE` assembles SQL at runtime, so the token rules
 cannot see the statements it runs. This rule reports such a routine body so the
 linter does not imply the changeset is clean; it complements `plpgsql_check`
-(which analyses the static body, not the dynamic string). It only fires on
-routine bodies, is informational and opt-in.
+(which analyses the static body, not the dynamic string). It fires on routine
+bodies declared by `<createProcedure>`/`<createFunction>` and by `CREATE
+FUNCTION`/`CREATE PROCEDURE` in `<sql>` or `<sqlFile>`; it is informational and
+opt-in.
 
 The rule extracts and re-lexes the dollar-quoted body, so an `EXECUTE` in a
 comment or a string literal is not reported. A known dynamic-SQL boundary can be
@@ -474,9 +476,10 @@ a false negative — and an error on by default.
 
 A stored-routine body is a living definition, so Liquibase must re-apply the
 changeset when the file changes. Without `runOnChange`, the database silently
-keeps the old body. The rule reports a changeset with a PostgreSQL routine source (`createProcedure`/`createFunction`)
-that is not `runOnChange="true"`. It is an
-error and on by default.
+keeps the old body. The rule reports a changeset with a PostgreSQL routine
+declaration (from `createProcedure`/`createFunction`, or from `CREATE
+FUNCTION`/`CREATE PROCEDURE` in `<sql>` or `<sqlFile>`) that is not
+`runOnChange="true"`. It is an error and on by default.
 
 ```xml
 <!-- Reported. -->

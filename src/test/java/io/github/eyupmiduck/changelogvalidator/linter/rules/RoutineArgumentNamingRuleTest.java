@@ -116,6 +116,21 @@ class RoutineArgumentNamingRuleTest {
         assertTrue(new RoutineArgumentNamingRule().check(context).isEmpty());
     }
 
+    /**
+     * A function declared inside a {@code <sql>} or {@code <sqlFile>} source
+     * has its parameter and local names checked like a {@code createProcedure}
+     * source.
+     */
+    @Test
+    void checksRoutinesDeclaredInInlineAndFileSql() {
+        String sql = "CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$\n"
+                + "DECLARE total int;\n"
+                + "BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;";
+        for (SqlSource.Kind kind : List.of(SqlSource.Kind.INLINE_SQL, SqlSource.Kind.SQL_FILE)) {
+            assertEquals(2, new RoutineArgumentNamingRule().check(context(kind, sql)).size(), kind.name());
+        }
+    }
+
     @Test
     void checksTheRollbackDirection() {
         RuleContext context = new RuleContext(RuleTestSupport.changeSet(true, true, null, false), List.of(),

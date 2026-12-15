@@ -64,6 +64,30 @@ class RoutineRunOnChangeRuleTest {
     }
 
     /**
+     * A routine declared inside a {@code <sql>} or {@code <sqlFile>} source
+     * also requires {@code runOnChange="true"}.
+     */
+    @Test
+    void reportsRoutinesDeclaredInInlineAndFileSql() {
+        String sql = "CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$\n"
+                + "DECLARE total int;\n"
+                + "BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;";
+        for (SqlSource.Kind kind : List.of(SqlSource.Kind.INLINE_SQL, SqlSource.Kind.SQL_FILE)) {
+            SqlSource source = new SqlSource(kind,
+                    kind == SqlSource.Kind.INLINE_SQL ? null : RuleTestSupport.FILE,
+                    kind == SqlSource.Kind.INLINE_SQL ? sql : null,
+                    true, ";", true, null);
+            ChangeSet changeSet = new ChangeSet("cs-1", "me", Path.of("/changelog.xml"), true, false,
+                    null, null, null, List.of(source), false, List.of());
+            SqlUnit unit = new SqlUnit(source, RuleTestSupport.FILE, sql, SqlLexer.tokenize(sql),
+                    SqlStatementSplitter.split(sql));
+            List<Rule.Violation> violations = new RoutineRunOnChangeRule()
+                    .check(new RuleContext(changeSet, List.of(unit), List.of()));
+            assertEquals(1, violations.size(), kind.name());
+        }
+    }
+
+    /**
      * A routine source scoped to another database does not need runOnChange on
      * the PostgreSQL target.
      */
