@@ -130,6 +130,27 @@ class PublishedReleaseTest {
     }
 
     /**
+     * After a release is published but the version bump PR has not merged, the
+     * current snapshot's own release is selected, not the previous release.
+     */
+    @Test
+    void selectsTheSnapshotsOwnPublishedRelease() {
+        repositoryHandler = exchange -> {
+            if (isMetadata(exchange)) {
+                respond(exchange, 200, metadata("1.2.0", "1.2.1", "1.2.1-SNAPSHOT"));
+            } else {
+                respond(exchange, 200, JAR);
+            }
+        };
+
+        Optional<PublishedRelease.Resolved> resolved = PublishedRelease.resolve(
+                coordinates("1.2.1-SNAPSHOT"), cacheDirectory, RegistryCredentials.none());
+
+        assertTrue(resolved.isPresent());
+        assertEquals("1.2.1", resolved.get().version());
+    }
+
+    /**
      * No release is selected when every candidate is at or above the current
      * version.
      */
@@ -284,6 +305,15 @@ class PublishedReleaseTest {
         assertEquals(Optional.of("1.5.1"),
                 PublishedRelease.selectPreviousRelease(
                         List.of("1.0.0", "1.5.1", "1.6.0-SNAPSHOT"), "1.6.0-SNAPSHOT"));
+        assertEquals(Optional.of("1.2.3"),
+                PublishedRelease.selectPreviousRelease(
+                        List.of("1.2.2", "1.2.3"), "1.2.3-SNAPSHOT"));
+        assertEquals(Optional.of("1.2.2"),
+                PublishedRelease.selectPreviousRelease(
+                        List.of("1.2.2"), "1.2.3-SNAPSHOT"));
+        assertEquals("1.2.3", MavenVersion.snapshotBase("1.2.3-SNAPSHOT"));
+        assertEquals("1.2.3", MavenVersion.snapshotBase("1.2.3-SNAPSHOT-1"));
+        assertEquals("1.2.3", MavenVersion.snapshotBase("1.2.3"));
         assertEquals(Optional.of("1.5.1"),
                 PublishedRelease.selectPreviousRelease(
                         List.of("1.0.0", "1.5.1", "2.0.0"), "1.5.2"));

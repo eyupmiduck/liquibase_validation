@@ -146,14 +146,21 @@ public final class PublishedRelease {
      * snapshot or any pre-release qualifier (for example {@code -RC1} or
      * {@code -beta}) is not the last shipped release.
      *
+     * <p>When the current version is a snapshot, its base release is eligible
+     * too: after {@code 1.2.3} is published, {@code main} stays at
+     * {@code 1.2.3-SNAPSHOT} until the automated bump PR merges, and the upgrade
+     * test must compare against {@code 1.2.3}, not the previous release.
+     *
      * @param versions       the candidate versions
      * @param currentVersion the version being built
      * @return the selected version, or empty when there is none
      */
     static Optional<String> selectPreviousRelease(List<String> versions, String currentVersion) {
+        String ceiling = MavenVersion.isSnapshot(currentVersion)
+                ? MavenVersion.snapshotBase(currentVersion) : currentVersion;
         return versions.stream()
                 .filter(MavenVersion::isRelease)
-                .filter(version -> MavenVersion.compare(version, currentVersion) < 0)
+                .filter(version -> MavenVersion.compare(version, ceiling) <= 0)
                 .max(MavenVersion::compare);
     }
 
