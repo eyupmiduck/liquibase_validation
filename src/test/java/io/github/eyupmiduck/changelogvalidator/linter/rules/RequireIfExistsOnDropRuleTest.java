@@ -29,6 +29,7 @@ class RequireIfExistsOnDropRuleTest {
     void reportsEachDropKindWithoutIfExists() {
         for (String sql : List.of(
                 "DROP TABLE t",
+                "DROP VIEW v",
                 "DROP FUNCTION f()",
                 "DROP PROCEDURE p()",
                 "DROP TRIGGER tr ON t",
@@ -38,6 +39,7 @@ class RequireIfExistsOnDropRuleTest {
         }
         for (String sql : List.of(
                 "DROP TABLE IF EXISTS t",
+                "DROP VIEW IF EXISTS v",
                 "DROP FUNCTION IF EXISTS f()",
                 "DROP PROCEDURE IF EXISTS p()",
                 "DROP TRIGGER IF EXISTS tr ON t",

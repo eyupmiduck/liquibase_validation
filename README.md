@@ -74,8 +74,9 @@ Before a rule runs, the SQL is normalised the way Liquibase would execute it:
 transformations are applied (honouring `applyToRollback` and the `dbms` filter),
 and the structured DDL change types are rendered to SQL (`createTable`,
 `createIndex`, `dropIndex`, `addColumn`, `dropColumn`, `renameColumn`,
-`modifyDataType`, the not-null/default changes, the constraint changes and the
-sequence changes). The limits of this normalisation are recorded in
+`modifyDataType`, the not-null/default changes, the constraint changes, the
+sequence changes, and the remaining table/view rename and drop changes). The
+limits of this normalisation are recorded in
 [docs/adr/0003-sql-normalisation.md](docs/adr/0003-sql-normalisation.md).
 
 The graph may be XML or a Liquibase formatted SQL changelog. A `.sql` file
@@ -412,8 +413,9 @@ operation.
 
 Forward and rollback SQL are both checked, because a raw rollback `ALTER TABLE`
 takes the same lock. The structured change types that render to `ALTER TABLE`
-(for example `<addColumn>`, `<dropColumn>` and `<modifyDataType>`) are reported
-too, so a structured change cannot hide one. A stored-routine body is the
+(for example `<addColumn>`, `<dropColumn>`, `<modifyDataType>`, `<renameTable>`,
+`<dropForeignKeyConstraint>` and `<dropUniqueConstraint>`) are reported too, so a
+structured change cannot hide one. A stored-routine body is the
 helper's own implementation rather than a caller's raw statement, so it is
 exempt. The rule is an error and on by default. A project whose changelog
 genuinely needs a raw `ALTER TABLE` accepts it with a whitelist entry.
@@ -526,8 +528,8 @@ Only `CHECK` and `FOREIGN KEY` are checked: PostgreSQL cannot add `UNIQUE`,
 
 A `DROP` without `IF EXISTS` fails when a re-applied or partially rolled-back
 changeset finds the object already gone. The rule reports `DROP TABLE`, `DROP
-FUNCTION`, `DROP PROCEDURE`, `DROP TRIGGER` and `DROP INDEX`, including
-`DROP INDEX CONCURRENTLY`, in forward and rollback SQL. It is a warning and
+VIEW`, `DROP FUNCTION`, `DROP PROCEDURE`, `DROP TRIGGER` and `DROP INDEX`,
+including `DROP INDEX CONCURRENTLY`, in forward and rollback SQL. It is a warning and
 opt-in.
 
 ```sql

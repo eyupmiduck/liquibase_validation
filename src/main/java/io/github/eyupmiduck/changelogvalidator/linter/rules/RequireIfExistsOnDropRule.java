@@ -14,9 +14,9 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Advises using {@code IF EXISTS} on a {@code DROP TABLE}, {@code DROP
- * FUNCTION}, {@code DROP PROCEDURE}, {@code DROP TRIGGER} or {@code DROP
- * INDEX}.
+ * Advises using {@code IF EXISTS} on a {@code DROP TABLE}, {@code DROP VIEW},
+ * {@code DROP FUNCTION}, {@code DROP PROCEDURE}, {@code DROP TRIGGER} or
+ * {@code DROP INDEX}.
  *
  * <p>Without {@code IF EXISTS}, a re-applied or partially rolled-back changeset
  * fails when the object is already gone. {@code DROP INDEX CONCURRENTLY} is
@@ -32,7 +32,7 @@ public final class RequireIfExistsOnDropRule implements Rule {
     public static final String ID = "require-if-exists-on-drop";
 
     private static final Set<String> OBJECT_KINDS = Set.of(
-            "TABLE", "FUNCTION", "PROCEDURE", "TRIGGER", "INDEX");
+            "TABLE", "VIEW", "FUNCTION", "PROCEDURE", "TRIGGER", "INDEX");
 
     private static boolean isObjectKind(Token token) {
         for (String kind : OBJECT_KINDS) {
