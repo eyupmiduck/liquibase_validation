@@ -145,6 +145,102 @@ class ChangelogModelNormalisationTest {
     }
 
     /**
+     * A changeset's and SQL source's attribute values expand changelog
+     * properties, so {@code dbms}, {@code runInTransaction}, {@code endDelimiter}
+     * and {@code splitStatements} select the same path Liquibase runs.
+     */
+    @Test
+    void expandsPropertiesInChangesetAndSourceAttributes() throws IOException {
+        write("changes.xml", ChangelogTestSupport.changelog("""
+                <property name="db" value="postgresql"/>
+                <property name="nontx" value="false"/>
+                <property name="on_change" value="true"/>
+                <property name="delimiter" value="GO"/>
+                <property name="split" value="false"/>
+                <changeSet id="020-attrs" author="a" dbms="${db}" runInTransaction="${nontx}"
+                           runOnChange="${on_change}">
+                    <sql splitStatements="${split}" endDelimiter="${delimiter}" dbms="${db}">SELECT 1;</sql>
+                </changeSet>
+                """));
+
+        ChangeSet changeSet = ChangelogTestSupport.byId(ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")), "020-attrs");
+        SqlSource source = changeSet.sqlSources().getFirst();
+
+        assertEquals("postgresql", changeSet.dbms());
+        assertFalse(changeSet.runInTransaction());
+        assertTrue(changeSet.runOnChange());
+        assertFalse(source.splitStatements());
+        assertEquals("GO", source.endDelimiter());
+        assertEquals("postgresql", source.dbms());
+    }
+
+    /**
+     * An unresolved placeholder in a changeset or source attribute fails closed
+     * with a diagnostic instead of silently disabling rules.
+     */
+    @Test
+    void rejectsUnresolvedPropertiesInChangesetAndSourceAttributes() throws IOException {
+        for (String xml : List.of(
+                """
+                <changeSet id="030" author="a" dbms="${missing}">
+                    <sql>SELECT 1;</sql>
+                </changeSet>
+                """,
+                """
+                <changeSet id="031" author="a" runInTransaction="${missing}">
+                    <sql>SELECT 1;</sql>
+                </changeSet>
+                """,
+                """
+                <changeSet id="032" author="a">
+                    <sql splitStatements="${missing}">SELECT 1;</sql>
+                </changeSet>
+                """,
+                """
+                <changeSet id="033" author="a">
+                    <sql endDelimiter="${missing}">SELECT 1;</sql>
+                </changeSet>
+                """)) {
+            write("changes.xml", ChangelogTestSupport.changelog(xml));
+
+            IOException failure = assertThrows(IOException.class,
+                    () -> ChangelogModel.changesets(changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+            assertTrue(failure.getMessage().contains("unresolved property placeholder"), failure.getMessage());
+        }
+    }
+
+    /**
+     * A changeset gated by {@code dbms="${db}"} and with
+     * {@code runInTransaction="${nontx}"} still reaches the PostgreSQL rules.
+     */
+    @Test
+    void rulesSeeExpandedChangesetAttributes() throws IOException {
+        write("changes.xml", ChangelogTestSupport.changelog("""
+                <property name="db" value="postgresql"/>
+                <property name="nontx" value="false"/>
+                <changeSet id="040-dbms" author="a" dbms="${db}">
+                    <sql>CREATE INDEX i ON big (c); ALTER TABLE big ADD COLUMN d int;</sql>
+                </changeSet>
+                <changeSet id="041-tx" author="a" runInTransaction="${nontx}">
+                    <sql>CREATE INDEX CONCURRENTLY i1 ON t (a); CREATE INDEX CONCURRENTLY i2 ON t (b);</sql>
+                </changeSet>
+                """));
+        LinterConfig config = new LinterConfig(null, Severity.ERROR, List.of(),
+                List.of(RequireConcurrentIndexCreationRule.ID), Map.of());
+        Linter linter = new Linter(Rules.all(17), Rules.projectRules(), Rules.projectAnalysisRules(config), config);
+
+        List<Finding> findings = linter.lint(ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+
+        List<String> ids = findings.stream().map(Finding::ruleId).toList();
+        assertTrue(ids.contains("block-raw-alter-table"), ids.toString());
+        assertTrue(ids.contains("require-concurrent-index-creation"), ids.toString());
+        assertTrue(findings.stream().anyMatch(finding -> finding.ruleId().equals("changeset-single-statement")
+                && finding.changeSetId().equals("041-tx")), findings.toString());
+    }
+
+    /**
      * Properties follow Liquibase's depth-first parse order: a property in an
      * included file is seen before a later sibling and wins.
      */

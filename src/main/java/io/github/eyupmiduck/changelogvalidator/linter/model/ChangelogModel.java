@@ -3,6 +3,7 @@ package io.github.eyupmiduck.changelogvalidator.linter.model;
 import io.github.eyupmiduck.changelogvalidator.ChangelogIncludes;
 import io.github.eyupmiduck.changelogvalidator.ChangelogValidator;
 import io.github.eyupmiduck.changelogvalidator.XmlDocuments;
+import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlNormalizer;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -277,24 +278,24 @@ public final class ChangelogModel {
                     } else {
                         for (Element rollbackChild : rollbackChildren) {
                             rollbackSources.addAll(sourcesFor(root, changelogFile, rollbackChild,
-                                    lines.getOrDefault(rollbackChild, 1)));
+                                    lines.getOrDefault(rollbackChild, 1), properties));
                         }
                     }
                 }
                 case "modifySql" -> modifySql.addAll(modifications(child));
                 default -> sqlSources.addAll(sourcesFor(root, changelogFile, child,
-                        lines.getOrDefault(child, 1)));
+                        lines.getOrDefault(child, 1), properties));
             }
         }
         return new ChangeSet(
                 element.getAttribute("id"),
                 element.getAttribute("author"),
                 changelogFile,
-                booleanAttribute(element, "runInTransaction", true),
-                booleanAttribute(element, "runOnChange", false),
-                optionalAttribute(element, "dbms"),
-                optionalAttribute(element, "context"),
-                optionalAttribute(element, "labels"),
+                booleanAttribute(element, "runInTransaction", true, properties, changelogFile),
+                booleanAttribute(element, "runOnChange", false, properties, changelogFile),
+                expandedOptionalAttribute(element, "dbms", properties, changelogFile),
+                expandedOptionalAttribute(element, "context", properties, changelogFile),
+                expandedOptionalAttribute(element, "labels", properties, changelogFile),
                 sqlSources,
                 rollbackDefined,
                 rollbackSources,
@@ -307,9 +308,9 @@ public final class ChangelogModel {
      * for a structured change type the model renders, a synthetic inline source.
      * The same resolution is used for forward and rollback children.
      */
-    private static List<SqlSource> sourcesFor(Path root, Path changelogFile, Element child, int line)
-            throws IOException {
-        List<SqlSource> sources = sqlSources(root, changelogFile, child, line);
+    private static List<SqlSource> sourcesFor(Path root, Path changelogFile, Element child, int line,
+                                              Map<String, String> properties) throws IOException {
+        List<SqlSource> sources = sqlSources(root, changelogFile, child, line, properties);
         if (sources.isEmpty()) {
             String structured = structuredSql(child);
             if (structured != null) {
@@ -746,20 +747,21 @@ public final class ChangelogModel {
         return schema == null || schema.isBlank() ? name : schema + "." + name;
     }
 
-    private static List<SqlSource> sqlSources(Path root, Path changelogFile, Element element, int line)
-            throws IOException {
+    private static List<SqlSource> sqlSources(Path root, Path changelogFile, Element element, int line,
+                                              Map<String, String> properties) throws IOException {
         return switch (tagName(element)) {
             case "sql" -> List.of(new SqlSource(
                     SqlSource.Kind.INLINE_SQL,
                     null,
                     directText(element),
-                    booleanAttribute(element, "splitStatements", true),
-                    delimiterAttribute(element),
-                    booleanAttribute(element, "stripComments", false),
-                    optionalAttribute(element, "dbms"),
+                    booleanAttribute(element, "splitStatements", true, properties, changelogFile),
+                    delimiterAttribute(element, properties, changelogFile),
+                    booleanAttribute(element, "stripComments", false, properties, changelogFile),
+                    expandedOptionalAttribute(element, "dbms", properties, changelogFile),
                     line));
-            case "sqlFile" -> fileSource(SqlSource.Kind.SQL_FILE, root, changelogFile, element, line);
-            case "createProcedure", "createFunction" -> routineSource(root, changelogFile, element, line);
+            case "sqlFile" -> fileSource(SqlSource.Kind.SQL_FILE, root, changelogFile, element, line, properties);
+            case "createProcedure", "createFunction" -> routineSource(
+                    root, changelogFile, element, line, properties);
             default -> List.of();
         };
     }
@@ -769,10 +771,10 @@ public final class ChangelogModel {
      * {@code path} attribute when present, otherwise from the element's inline
      * text (Liquibase also allows the routine body as the element's content).
      */
-    private static List<SqlSource> routineSource(Path root, Path changelogFile, Element element, int line)
-            throws IOException {
-        if (!element.getAttribute("path").isBlank()) {
-            return fileSource(SqlSource.Kind.ROUTINE_BODY, root, changelogFile, element, line);
+    private static List<SqlSource> routineSource(Path root, Path changelogFile, Element element, int line,
+                                                 Map<String, String> properties) throws IOException {
+        if (!expandAttribute(element.getAttribute("path"), "path", properties, changelogFile).isBlank()) {
+            return fileSource(SqlSource.Kind.ROUTINE_BODY, root, changelogFile, element, line, properties);
         }
         String text = directText(element);
         if (text == null || text.isBlank()) {
@@ -785,21 +787,22 @@ public final class ChangelogModel {
                 // Liquibase executes a routine body as one statement and does not
                 // support splitStatements on these change types.
                 false,
-                delimiterAttribute(element),
-                booleanAttribute(element, "stripComments", false),
-                optionalAttribute(element, "dbms"),
+                delimiterAttribute(element, properties, changelogFile),
+                booleanAttribute(element, "stripComments", false, properties, changelogFile),
+                expandedOptionalAttribute(element, "dbms", properties, changelogFile),
                 line));
     }
 
     private static List<SqlSource> fileSource(SqlSource.Kind kind, Path root, Path changelogFile, Element element,
-                                              int line) throws IOException {
-        String path = element.getAttribute("path");
+                                              int line, Map<String, String> properties) throws IOException {
+        String path = expandAttribute(element.getAttribute("path"), "path", properties, changelogFile);
         if (path.isBlank()) {
             // fileSource is only reached for sqlFile (routineSource handles an inline
             // body first), and Liquibase requires sqlFile/@path.
             throw new IOException("sqlFile without a path attribute: " + changelogFile);
         }
-        boolean relativeToChangelogFile = booleanAttribute(element, "relativeToChangelogFile", false);
+        boolean relativeToChangelogFile = booleanAttribute(
+                element, "relativeToChangelogFile", false, properties, changelogFile);
         Path base = relativeToChangelogFile ? changelogFile.getParent() : root;
         return List.of(new SqlSource(
                 kind,
@@ -808,10 +811,10 @@ public final class ChangelogModel {
                 // Liquibase executes a routine body as one statement and does not
                 // support splitStatements on createProcedure/createFunction.
                 kind != SqlSource.Kind.ROUTINE_BODY
-                        && booleanAttribute(element, "splitStatements", true),
-                delimiterAttribute(element),
-                booleanAttribute(element, "stripComments", false),
-                optionalAttribute(element, "dbms"),
+                        && booleanAttribute(element, "splitStatements", true, properties, changelogFile),
+                delimiterAttribute(element, properties, changelogFile),
+                booleanAttribute(element, "stripComments", false, properties, changelogFile),
+                expandedOptionalAttribute(element, "dbms", properties, changelogFile),
                 line));
     }
 
@@ -831,6 +834,44 @@ public final class ChangelogModel {
         return ChangelogIncludes.resolveWithin(root, base, reference, kind);
     }
 
+    private static boolean booleanAttribute(Element element, String name, boolean defaultValue,
+                                           Map<String, String> properties, Path changelogFile) throws IOException {
+        if (!element.hasAttribute(name)) {
+            return defaultValue;
+        }
+        String value = expandAttribute(element.getAttribute(name), name, properties, changelogFile);
+        Boolean parsed = LiquibaseBoolean.parse(value);
+        return parsed == null ? defaultValue : parsed;
+    }
+
+    private static String expandedOptionalAttribute(Element element, String name,
+                                                    Map<String, String> properties, Path changelogFile)
+            throws IOException {
+        return element.hasAttribute(name)
+                ? expandAttribute(element.getAttribute(name), name, properties, changelogFile)
+                : null;
+    }
+
+    private static String expandAttribute(String value, String name, Map<String, String> properties,
+                                          Path changelogFile) throws IOException {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        String expanded = SqlNormalizer.expandProperties(value, properties);
+        if (expanded.contains("${")) {
+            throw new IOException("unresolved property placeholder in " + name + " attribute '"
+                    + value + "' at " + changelogFile);
+        }
+        return expanded;
+    }
+
+    private static String delimiterAttribute(Element element, Map<String, String> properties, Path changelogFile)
+            throws IOException {
+        return element.hasAttribute("endDelimiter")
+                ? expandAttribute(element.getAttribute("endDelimiter"), "endDelimiter", properties, changelogFile)
+                : DEFAULT_END_DELIMITER;
+    }
+
     private static boolean booleanAttribute(Element element, String name, boolean defaultValue) {
         if (!element.hasAttribute(name)) {
             return defaultValue;
@@ -840,10 +881,6 @@ public final class ChangelogModel {
         // unrecognised spelling; do the same so a malformed value does not
         // silently flip a default-true attribute to false.
         return parsed == null ? defaultValue : parsed;
-    }
-
-    private static String delimiterAttribute(Element element) {
-        return element.hasAttribute("endDelimiter") ? element.getAttribute("endDelimiter") : DEFAULT_END_DELIMITER;
     }
 
     private static String optionalAttribute(Element element, String name) {
