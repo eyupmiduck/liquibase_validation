@@ -170,9 +170,6 @@ public final class TransactionForbiddenClassifier {
         if (isIndexConcurrently(words, "DROP")) {
             return Optional.of(Family.DROP_INDEX_CONCURRENTLY);
         }
-        if (isRefreshMaterializedViewConcurrently(tokens)) {
-            return Optional.of(Family.REFRESH_MATERIALIZED_VIEW_CONCURRENTLY);
-        }
         Optional<Family> reindex = reindexFamily(tokens);
         if (reindex.isPresent()) {
             return reindex;
@@ -201,18 +198,6 @@ public final class TransactionForbiddenClassifier {
         return index + 1 < words.size()
                 && words.get(index).matchesKeyword("INDEX")
                 && words.get(index + 1).matchesKeyword("CONCURRENTLY");
-    }
-
-    /**
-     * Classifies {@code REFRESH MATERIALIZED VIEW CONCURRENTLY name}. The option
-     * is positional and the required name follows it, so a materialized view
-     * merely named {@code concurrently} is not the option.
-     */
-    private static boolean isRefreshMaterializedViewConcurrently(List<Token> tokens) {
-        return TokenWords.startsWith(tokens, "REFRESH", "MATERIALIZED", "VIEW")
-                && tokens.size() > 4
-                && tokens.get(3).matchesKeyword("CONCURRENTLY")
-                && isName(tokens.get(4));
     }
 
     /**
@@ -610,8 +595,11 @@ public final class TransactionForbiddenClassifier {
         DROP_INDEX_CONCURRENTLY,
 
         /**
-         * {@code REFRESH MATERIALIZED VIEW CONCURRENTLY}.
+         * Retained for source compatibility; PostgreSQL permits {@code REFRESH
+         * MATERIALIZED VIEW CONCURRENTLY} inside a transaction, so the classifier
+         * no longer returns this family.
          */
+        @Deprecated
         REFRESH_MATERIALIZED_VIEW_CONCURRENTLY,
 
         /**
