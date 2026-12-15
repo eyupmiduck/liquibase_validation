@@ -241,11 +241,13 @@ class ChangelogIncludesTest {
     void detectsFormattedSqlChangelogs() throws IOException {
         write("formatted.sql", "\n\n--liquibase formatted sql\n--changeset a:1\nSELECT 1;\n");
         write("bom.sql", "\uFEFF--liquibase formatted sql\n--changeset a:1\nSELECT 1;\n");
+        write("spaced.sql", "-- liquibase formatted sql\n-- changeset a:1\nSELECT 1;\n");
         write("plain.sql", "SELECT 1;\n");
         write("empty.sql", "");
 
         assertTrue(ChangelogIncludes.isFormattedSql(root.resolve("formatted.sql")));
         assertTrue(ChangelogIncludes.isFormattedSql(root.resolve("bom.sql")));
+        assertTrue(ChangelogIncludes.isFormattedSql(root.resolve("spaced.sql")));
         assertFalse(ChangelogIncludes.isFormattedSql(root.resolve("plain.sql")));
         assertFalse(ChangelogIncludes.isFormattedSql(root.resolve("empty.sql")));
     }

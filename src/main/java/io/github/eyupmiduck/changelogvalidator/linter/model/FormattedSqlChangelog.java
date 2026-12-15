@@ -1,5 +1,7 @@
 package io.github.eyupmiduck.changelogvalidator.linter.model;
 
+import io.github.eyupmiduck.changelogvalidator.FormattedSqlDirectives;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +16,9 @@ import java.util.regex.Pattern;
  * {@code --liquibase formatted sql}. Each changeset starts with
  * {@code --changeset author:id attribute:value ...}; the SQL that follows is the
  * forward source, and {@code --rollback} lines form the rollback source.
+ * Whitespace is allowed between {@code --} and a directive word, matching
+ * Liquibase's formatted-SQL parser (for example {@code -- changeset a:1} and
+ * {@code -- rollback DROP TABLE t}).
  *
  * <p>Supported changeset attributes are {@code splitStatements},
  * {@code endDelimiter}, {@code stripComments}, {@code runInTransaction},
@@ -55,12 +60,6 @@ public final class FormattedSqlChangelog {
 
     private static final String MARKER = "--liquibase formatted sql";
     /**
-     * Liquibase's header check tolerates flexible whitespace between the marker
-     * words; a single-space-only comparison would reject a file Liquibase accepts.
-     */
-    private static final Pattern MARKER_PATTERN =
-            Pattern.compile("(?i)^--\\s*liquibase\\s+formatted\\s+sql\\s*$");
-    /**
      * The block-comment rollback form, matched as a line prefix so the closed
      * variants (a comment closed on the same line, or a closed comment followed by
      * SQL) are rejected too.
@@ -92,7 +91,7 @@ public final class FormattedSqlChangelog {
     public static List<ChangeSet> parse(Path file, Map<String, String> properties) throws IOException {
         List<String> lines = readLines(file);
         int marker = firstNonBlank(lines);
-        if (marker < 0 || !MARKER_PATTERN.matcher(lines.get(marker).strip()).matches()) {
+        if (marker < 0 || !FormattedSqlDirectives.isMarker(lines.get(marker))) {
             throw new IOException("not a Liquibase formatted SQL changelog (missing '" + MARKER + "'): " + file);
         }
         List<ChangeSet> changesets = new ArrayList<>();
@@ -102,18 +101,19 @@ public final class FormattedSqlChangelog {
             String line = lines.get(index);
             int lineNumber = index + 1;
             String trimmed = line.strip();
-            if (startsWith(trimmed, CHANGESET)) {
+            String directive = FormattedSqlDirectives.normaliseDirective(trimmed);
+            if (startsWith(directive, CHANGESET)) {
                 seenChangeset = true;
                 if (current != null) {
                     current.addTo(changesets, file, properties);
                 }
-                current = new Builder(lineNumber, changesetHeader(trimmed, file, lineNumber));
+                current = new Builder(lineNumber, changesetHeader(directive, file, lineNumber));
                 continue;
             }
             if (current == null) {
-                if (startsWith(trimmed, ROLLBACK_SQL_FILE) || isRollbackDirective(trimmed)
-                        || startsWith(trimmed, "--ignoreLines") || startsWith(trimmed, "--includeAll")
-                        || startsWith(trimmed, "--include")) {
+                if (startsWith(directive, ROLLBACK_SQL_FILE) || isRollbackDirective(directive)
+                        || startsWith(directive, "--ignoreLines") || startsWith(directive, "--includeAll")
+                        || startsWith(directive, "--include")) {
                     throw new IOException("formatted SQL directive before the first --changeset at "
                             + file + ":" + lineNumber + ": " + trimmed);
                 }
@@ -126,25 +126,25 @@ public final class FormattedSqlChangelog {
                 }
                 continue;
             }
-            if (startsWith(trimmed, ROLLBACK_SQL_FILE)) {
+            if (startsWith(directive, ROLLBACK_SQL_FILE)) {
                 throw new IOException("--rollbackSqlFile is not supported by the linter at "
                         + file + ":" + lineNumber);
             }
-            if (isRollbackDirective(trimmed)) {
-                current.rollback(lineNumber, trimmed);
+            if (isRollbackDirective(directive)) {
+                current.rollback(lineNumber, directive);
                 continue;
             }
             if (isMultiLineRollbackStart(trimmed)) {
                 throw new IOException("the /* liquibase rollback */ block form is not supported; "
                         + "use --rollback on each line at " + file + ":" + lineNumber);
             }
-            if (startsWith(trimmed, "--ignoreLines")
-                    || startsWith(trimmed, "--includeAll")
-                    || startsWith(trimmed, "--include")) {
+            if (startsWith(directive, "--ignoreLines")
+                    || startsWith(directive, "--includeAll")
+                    || startsWith(directive, "--include")) {
                 throw new IOException("formatted SQL directive is not supported by the linter at "
                         + file + ":" + lineNumber + ": " + trimmed);
             }
-            if (isIgnorableDirective(trimmed)) {
+            if (isIgnorableDirective(directive)) {
                 current.blankForwardLine(lineNumber);
                 continue;
             }

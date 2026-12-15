@@ -122,6 +122,39 @@ class FormattedSqlChangelogTest {
     }
 
     /**
+     * Liquibase allows whitespace between {@code --} and a directive word; a
+     * spaced changeset directive still starts a new changeset instead of
+     * merging into the previous one, and a spaced rollback is recognised.
+     */
+    @Test
+    void recognisesSpacedChangesetAndRollbackDirectives() throws IOException {
+        List<ChangeSet> changesets = parse("""
+                -- liquibase formatted sql
+                -- changeset a:1 ignore:true
+                SELECT 1;
+                -- changeset a:2
+                CREATE INDEX i ON big (c);
+                -- rollback DROP INDEX i;
+                """);
+
+        assertEquals(1, changesets.size());
+        ChangeSet changeSet = changesets.getFirst();
+        assertEquals("2", changeSet.id());
+        assertTrue(changeSet.sqlSources().getFirst().text().contains("CREATE INDEX i ON big (c)"));
+        assertTrue(changeSet.rollbackDefined());
+        assertTrue(changeSet.rollbackSources().getFirst().text().contains("DROP INDEX i"));
+
+        IOException failure = assertThrows(IOException.class, () -> parse("""
+                -- liquibase formatted sql
+                -- changeset a:1
+                SELECT 1;
+                -- ignoreLines:2
+                SELECT 2;
+                """));
+        assertTrue(failure.getMessage().contains("not supported"), failure.getMessage());
+    }
+
+    /**
      * A SQL file without the formatted-SQL marker is rejected.
      */
     @Test

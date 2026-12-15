@@ -405,6 +405,31 @@ class ChangelogModelTest {
     }
 
     /**
+     * A file starting with the spaced Liquibase marker is parsed as formatted
+     * SQL under {@code <includeAll>}, with its spaced changeset directives.
+     */
+    @Test
+    void includesSpacedFormattedSqlThroughIncludeAll() throws IOException {
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <includeAll path="included/" relativeToChangelogFile="true"/>
+                """));
+        write("included/changelog.sql", """
+                -- liquibase formatted sql
+                -- changeset alice:001-create
+                CREATE TABLE t (id int);
+                -- changeset alice:002-index
+                CREATE INDEX idx ON t (id);
+                """);
+
+        List<ChangeSet> changesets = ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml"));
+
+        assertEquals(List.of("001-create", "002-index"),
+                changesets.stream().map(ChangeSet::id).toList());
+        assertEquals(SqlSource.Kind.INLINE_SQL, changesets.getFirst().sqlSources().getFirst().kind());
+    }
+
+    /**
      * An unformatted SQL file found by {@code <includeAll>} is one raw change,
      * matching Liquibase.
      */

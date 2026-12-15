@@ -79,6 +79,9 @@ sequence changes, and the remaining table/view rename and drop changes). The
 limits of this normalisation are recorded in
 [docs/adr/0003-sql-normalisation.md](docs/adr/0003-sql-normalisation.md).
 
+Formatted-SQL markers and directives tolerate whitespace after `--` (for
+example `-- changeset a:1` and `-- rollback DROP TABLE t`), matching Liquibase.
+
 The graph may be XML or a Liquibase formatted SQL changelog. A `.sql` file
 included through `<include>` (or used as the master) is read from its
 `--changeset` and `--rollback` directives, with the supported changeset
