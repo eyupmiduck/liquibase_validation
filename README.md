@@ -1151,7 +1151,12 @@ recent published release** of the project's own artifact, then the current
 changelog, to a scratch database in the shared container. Liquibase records the
 same `FILENAME` for a changeset applied from the released jar and from the
 current classpath, so the second run applies only the delta; a changeset that
-was released and then edited fails Liquibase's checksum validation.
+was released and then edited fails Liquibase's checksum validation. A
+`-SNAPSHOT` current version selects its own published release when it exists, so
+the window before the version-bump PR merges does not compare against N-1.
+Downloads require HTTPS (loopback test stubs excepted), verify the registry's
+`.sha1` document before caching, cap the response size, and store a SHA-256
+sidecar so a tampered cached jar is downloaded again.
 
 Extend the shared `UpgradeContract`, supply the coordinates of the project's own
 artifact and the project-specific assertions, and return the project profile from
