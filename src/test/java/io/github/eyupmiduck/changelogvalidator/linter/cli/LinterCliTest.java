@@ -505,6 +505,30 @@ class LinterCliTest {
     }
 
     /**
+     * The CLI builds a full changelog project, so a project-analysis rule such
+     * as {@code project-unregistered-routine} actually fires and fails the run.
+     */
+    @Test
+    void reportsUnregisteredRoutineFilesFromTheCli() throws IOException {
+        Path root = changelog("orphan-routine", CLEAN);
+        Path orphan = root.resolve("functions/app/orphan.sql");
+        Files.createDirectories(orphan.getParent());
+        Files.writeString(orphan, "CREATE FUNCTION app.orphan() RETURNS int LANGUAGE sql AS 'SELECT 1';\n");
+        Path config = config("""
+                failOn: warning
+                include:
+                  - project-unregistered-routine
+                """);
+
+        Result result = run("--changelog-root", root.toString(), "--config", config.toString(),
+                "--reporter", "json");
+
+        assertEquals(1, result.code(), result.err());
+        assertTrue(result.out().contains("project-unregistered-routine"), result.out());
+        assertTrue(result.err().contains("1 finding: 0 errors, 1 warning, 0 info"), result.err());
+    }
+
+    /**
      * A graph with no changesets is an error, not a vacuous pass.
      */
     @Test

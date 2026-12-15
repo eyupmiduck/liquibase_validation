@@ -450,6 +450,19 @@ class ProjectAnalysisTest {
     }
 
     @Test
+    void rejectsMinimalProjectsForFileLevelRules() {
+        LinterConfig config = new LinterConfig(null, Severity.ERROR, List.of(),
+                List.of(UnregisteredRoutineFileRule.ID), Map.of());
+        Linter linter = new Linter(List.of(), List.of(),
+                List.of(new UnregisteredRoutineFileRule()), config);
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> linter.lint(ChangelogProject.of(List.of())));
+
+        assertTrue(failure.getMessage().contains("changelog root"), failure.getMessage());
+    }
+
+    @Test
     void relativizesAgainstAnAbsoluteRoot() {
         Path relativeRoot = Path.of("src");
         Path absoluteFile = Path.of("src/functions/app/foo.sql").toAbsolutePath();

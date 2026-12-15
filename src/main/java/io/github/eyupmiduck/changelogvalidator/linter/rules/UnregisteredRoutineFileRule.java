@@ -27,7 +27,8 @@ import java.util.stream.Stream;
  * changeset, forward or rollback, is dead. This overlaps with
  * {@code ChangelogSqlFilesContract}; the project rule keeps the check in the
  * linter for a project that does not adopt the contracts. It is an opt-in
- * warning and does nothing for a minimal project with no changelog root.
+ * warning and requires a real project with a changelog root: enabling it over a
+ * bare changeset list fails instead of silently passing.
  */
 public final class UnregisteredRoutineFileRule implements ProjectAnalysisRule {
 
@@ -73,7 +74,11 @@ public final class UnregisteredRoutineFileRule implements ProjectAnalysisRule {
     @Override
     public List<Violation> check(ProjectContext context) throws IOException {
         ChangelogProject project = context.project();
-        if (project.root() == null || project.files().isEmpty()) {
+        if (project.root() == null) {
+            throw new IllegalStateException("project-unregistered-routine requires a changelog root; "
+                    + "lint a ChangelogProject from ChangelogModel.project or use the CLI");
+        }
+        if (project.files().isEmpty()) {
             return List.of();
         }
         Set<Path> referenced = new HashSet<>();

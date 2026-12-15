@@ -651,7 +651,9 @@ Reports a `.sql` file under `functions/`, `procedures/` or `triggers/` (or their
 `-rollback` directories) that no changeset's `createProcedure`,
 `createFunction` or `sqlFile` source references. It overlaps with
 `ChangelogSqlFilesContract` and keeps the check available to a project that does
-not adopt the contracts. It is a warning and opt-in.
+not adopt the contracts. It is a warning and opt-in, and it requires a full
+changelog project (as built by the CLI and `ChangelogLinterContract`); enabling
+it over a bare changeset list fails instead of passing vacuously.
 
 ### Configuration
 

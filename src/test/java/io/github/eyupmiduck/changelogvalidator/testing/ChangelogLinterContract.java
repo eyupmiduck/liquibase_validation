@@ -7,6 +7,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfigLoader;
 import io.github.eyupmiduck.changelogvalidator.linter.config.Whitelist;
 import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
 import io.github.eyupmiduck.changelogvalidator.linter.model.ChangelogModel;
+import io.github.eyupmiduck.changelogvalidator.linter.model.ChangelogProject;
 import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 import io.github.eyupmiduck.changelogvalidator.linter.rules.Rules;
 import org.junit.jupiter.api.Test;
@@ -134,9 +135,10 @@ public abstract class ChangelogLinterContract {
         LinterConfig config = LinterConfigLoader.loadRequired(configFile());
         Linter linter = new Linter(Rules.all(config), Rules.projectRules(), Rules.projectAnalysisRules(config), config);
 
-        List<ChangeSet> changeSets = ChangelogModel.changesets(changelogRoot(), master());
+        ChangelogProject project = ChangelogModel.project(changelogRoot(), master());
+        List<ChangeSet> changeSets = project.changesets();
         assertFalse(changeSets.isEmpty(), "the changelog graph should contain at least one changeset");
-        List<Finding> findings = linter.lint(changeSets);
+        List<Finding> findings = linter.lint(project);
         Whitelist.Report report = Whitelist.load(whitelistFile()).apply(findings);
 
         assertEquals(List.of(), report.stale(),

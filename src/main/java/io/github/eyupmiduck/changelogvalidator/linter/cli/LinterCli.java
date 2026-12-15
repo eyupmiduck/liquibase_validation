@@ -6,8 +6,8 @@ import io.github.eyupmiduck.changelogvalidator.linter.Severity;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfig;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfigLoader;
 import io.github.eyupmiduck.changelogvalidator.linter.config.Whitelist;
-import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
 import io.github.eyupmiduck.changelogvalidator.linter.model.ChangelogModel;
+import io.github.eyupmiduck.changelogvalidator.linter.model.ChangelogProject;
 import io.github.eyupmiduck.changelogvalidator.linter.report.JsonReporter;
 import io.github.eyupmiduck.changelogvalidator.linter.report.Reporter;
 import io.github.eyupmiduck.changelogvalidator.linter.report.SarifReporter;
@@ -113,13 +113,13 @@ public final class LinterCli {
                 return listRules(config, options.reporter(), out, err);
             }
             boolean ignoreFailures = options.ignoreFailures() || config.failOn() == null;
-            List<ChangeSet> changeSets = ChangelogModel.changesets(options.changelogRoot(), options.master());
-            if (changeSets.isEmpty()) {
+            ChangelogProject project = ChangelogModel.project(options.changelogRoot(), options.master());
+            if (project.changesets().isEmpty()) {
                 err.println("error: no changesets found in " + options.master());
                 return 2;
             }
             Linter linter = new Linter(Rules.all(config), Rules.projectRules(), Rules.projectAnalysisRules(config), config);
-            List<Finding> findings = linter.lint(changeSets);
+            List<Finding> findings = linter.lint(project);
             if (options.updateWhitelist()) {
                 return updateWhitelist(options, findings, out, err);
             }
