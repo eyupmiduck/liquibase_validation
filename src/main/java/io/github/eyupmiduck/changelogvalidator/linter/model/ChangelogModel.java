@@ -56,6 +56,8 @@ public final class ChangelogModel {
 
     private static final Pattern INTEGER = Pattern.compile("-?\\d+");
     private static final Pattern INTEGER_OR_DECIMAL = Pattern.compile("-?\\d+(?:\\.\\d+)?");
+    private static final int MAX_INCLUDE_VISITS = 10_000;
+    private static final int MAX_CHANGESETS = 100_000;
 
     private ChangelogModel() {
     }
@@ -89,7 +91,8 @@ public final class ChangelogModel {
         Path master = masterChangelog.toAbsolutePath().normalize();
         Map<String, String> globals = new LinkedHashMap<>();
         ProjectAccumulator accumulator = new ProjectAccumulator();
-        visit(root, master, globals, new LinkedHashMap<>(), accumulator, new LinkedHashSet<>());
+        Map<Path, ParsedXml> parsedCache = new HashMap<>();
+        visit(root, master, globals, new LinkedHashMap<>(), accumulator, new LinkedHashSet<>(), parsedCache);
         return accumulator.project(root, master, globals);
     }
 
@@ -104,10 +107,14 @@ public final class ChangelogModel {
      */
     private static void visit(Path root, Path changelogFile, Map<String, String> globals,
                               Map<String, String> inheritedLocals, ProjectAccumulator accumulator,
-                              Set<Path> active) throws IOException {
+                              Set<Path> active, Map<Path, ParsedXml> parsedCache) throws IOException {
         Path normalized = changelogFile.toAbsolutePath().normalize();
         if (active.contains(normalized)) {
             throw new IOException("circular changelog include: " + normalized);
+        }
+        accumulator.visits++;
+        if (accumulator.visits > MAX_INCLUDE_VISITS) {
+            throw budgetExceeded("include visits", active, normalized);
         }
         active.add(normalized);
         Map<String, String> locals = new LinkedHashMap<>(inheritedLocals);
@@ -118,14 +125,18 @@ public final class ChangelogModel {
             if (ChangelogIncludes.isSqlFile(normalized)) {
                 for (ChangeSet changeSet : FormattedSqlChangelog.parse(normalized,
                         snapshot(globals, locals))) {
-                    accumulator.changesets.add(changeSet);
-                    file.changesets.add(changeSet);
+                    addChangeSet(accumulator, file, changeSet, active, normalized);
                 }
             } else {
-                Document document = parse(normalized);
-                Map<Element, Integer> lines = elementLines(document, XmlDocuments.startTagLines(normalized));
-                visitChildren(root, normalized, document.getDocumentElement(), globals, locals,
-                        accumulator, active, lines);
+                ParsedXml parsed = parsedCache.get(normalized);
+                if (parsed == null) {
+                    Document document = parse(normalized);
+                    Map<Element, Integer> lines = elementLines(document, XmlDocuments.startTagLines(normalized));
+                    parsed = new ParsedXml(document, lines);
+                    parsedCache.put(normalized, parsed);
+                }
+                visitChildren(root, normalized, parsed.document().getDocumentElement(), globals, locals,
+                        accumulator, active, parsed.lines(), parsedCache);
             }
         } finally {
             file.properties = snapshot(globals, locals);
@@ -136,7 +147,8 @@ public final class ChangelogModel {
     private static void visitChildren(Path root, Path changelogFile, Element parent,
                                       Map<String, String> globals, Map<String, String> locals,
                                       ProjectAccumulator accumulator, Set<Path> active,
-                                      Map<Element, Integer> lines) throws IOException {
+                                      Map<Element, Integer> lines, Map<Path, ParsedXml> parsedCache)
+            throws IOException {
         FileBuilder file = accumulator.currentFile(changelogFile);
         for (Element child : childElements(parent)) {
             switch (tagName(child)) {
@@ -151,28 +163,29 @@ public final class ChangelogModel {
                     Path base = relativeToChangelogFile ? changelogFile.getParent() : root;
                     Path resolved = resolveWithin(root, base, included, "include");
                     file.includes.add(resolved);
-                    visit(root, resolved, globals, locals, accumulator, active);
+                    visit(root, resolved, globals, locals, accumulator, active, parsedCache);
                 }
                 case "changeSet" -> {
                     ChangeSet changeSet = changeSet(root, changelogFile, child,
                             snapshot(globals, locals), lines);
-                    accumulator.changesets.add(changeSet);
-                    file.changesets.add(changeSet);
+                    addChangeSet(accumulator, file, changeSet, active, changelogFile);
                 }
                 case "includeAll" -> {
                     for (Path included : ChangelogIncludes.includeAll(root, changelogFile, child)) {
                         file.includes.add(included);
                         if (ChangelogIncludes.isSqlFile(included)
                                 && !ChangelogIncludes.isFormattedSql(included)) {
-                            addIncludeAllSql(root, included, globals, locals, accumulator);
+                            addIncludeAllSql(root, included, globals, locals, accumulator,
+                                    active, changelogFile);
                         } else {
-                            visit(root, included, globals, locals, accumulator, active);
+                            visit(root, included, globals, locals, accumulator, active, parsedCache);
                         }
                     }
                 }
                 case "modifyChangeSets" -> {
                     validateModifyChangeSets(child, changelogFile);
-                    visitChildren(root, changelogFile, child, globals, locals, accumulator, active, lines);
+                    visitChildren(root, changelogFile, child, globals, locals, accumulator, active,
+                            lines, parsedCache);
                 }
                 default -> {
                     // Other databaseChangeLog children (preConditions, ...) carry no
@@ -215,7 +228,8 @@ public final class ChangelogModel {
      * changelog instead.
      */
     private static void addIncludeAllSql(Path root, Path file, Map<String, String> globals,
-                                         Map<String, String> locals, ProjectAccumulator accumulator) {
+                                         Map<String, String> locals, ProjectAccumulator accumulator,
+                                         Set<Path> active, Path includingFile) throws IOException {
         Path normalized = file.toAbsolutePath().normalize();
         Map<String, String> properties = snapshot(globals, locals);
         FileBuilder sqlFile = new FileBuilder(normalized, properties);
@@ -226,8 +240,27 @@ public final class ChangelogModel {
         ChangeSet changeSet = new ChangeSet(id, "includeAll", normalized, true, false,
                 null, null, null, List.of(source), false, List.of(),
                 new Normalisation(properties, List.of()), 1);
+        addChangeSet(accumulator, sqlFile, changeSet, active, includingFile);
+    }
+
+    private static void addChangeSet(ProjectAccumulator accumulator, FileBuilder file, ChangeSet changeSet,
+                                     Set<Path> active, Path current) throws IOException {
+        if (accumulator.changesets.size() >= MAX_CHANGESETS) {
+            throw budgetExceeded("changesets", active, current);
+        }
         accumulator.changesets.add(changeSet);
-        sqlFile.changesets.add(changeSet);
+        file.changesets.add(changeSet);
+    }
+
+    private static IOException budgetExceeded(String kind, Set<Path> active, Path current) {
+        List<String> chain = new ArrayList<>();
+        for (Path path : active) {
+            chain.add(path.getFileName().toString());
+        }
+        chain.add(current.getFileName().toString());
+        return new IOException("changelog " + kind + " budget exceeded (" + MAX_INCLUDE_VISITS
+                + " visits / " + MAX_CHANGESETS + " changesets); include chain: "
+                + String.join(" -> ", chain));
     }
 
     /**
@@ -1093,6 +1126,9 @@ public final class ChangelogModel {
         return XmlDocuments.parse(changelogFile);
     }
 
+    private record ParsedXml(Document document, Map<Element, Integer> lines) {
+    }
+
     /**
      * Accumulates the graph while {@link #visit} walks it.
      */
@@ -1100,6 +1136,7 @@ public final class ChangelogModel {
 
         private final List<FileBuilder> files = new ArrayList<>();
         private final List<ChangeSet> changesets = new ArrayList<>();
+        private int visits;
         private FileBuilder current;
 
         private FileBuilder currentFile(Path path) throws IOException {

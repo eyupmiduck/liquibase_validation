@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -223,6 +224,33 @@ class ChangelogModelTest {
         IOException failure = assertThrows(IOException.class, () -> ChangelogModel.changesets(
                 changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
         assertTrue(failure.getMessage().contains("encoding"), failure.getMessage());
+    }
+
+    /**
+     * A doubling chain of includes hits the global visit budget and fails fast
+     * with the include chain instead of hanging or exhausting memory.
+     */
+    @Test
+    void rejectsADoublingIncludeChainWithABudgetError() throws IOException {
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <include file="l1.xml" relativeToChangelogFile="true"/>
+                """));
+        for (int i = 1; i < 40; i++) {
+            int next = i + 1;
+            write("l" + i + ".xml", ChangelogTestSupport.changelog(
+                    "<include file=\"l" + next + ".xml\" relativeToChangelogFile=\"true\"/>"
+                            + "<include file=\"l" + next + ".xml\" relativeToChangelogFile=\"true\"/>"));
+        }
+        write("l40.xml", ChangelogTestSupport.changelog("""
+                <changeSet id="leaf" author="a"><sql>SELECT 1;</sql></changeSet>
+                """));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            IOException failure = assertThrows(IOException.class, () -> ChangelogModel.changesets(
+                    changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+            assertTrue(failure.getMessage().contains("budget exceeded"), failure.getMessage());
+            assertTrue(failure.getMessage().contains("include chain"), failure.getMessage());
+        });
     }
 
     /**
