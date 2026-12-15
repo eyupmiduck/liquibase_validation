@@ -1,6 +1,7 @@
 package io.github.eyupmiduck.changelogvalidator.linter.sql;
 
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -279,6 +280,27 @@ class SqlStatementSplitterTest {
 
     private static Stream<String> lineEndings() {
         return Stream.of("\n", "\r\n", "\r");
+    }
+
+    /**
+     * With a dollar-quote delimiter, the token list returned with the split has
+     * real tokens inside every statement span, not one phantom dollar string
+     * spanning the delimiter lines.
+     */
+    @Test
+    void returnsTokensForEveryDollarQuoteDelimitedStatement() {
+        String sql = "CREATE TABLE a (id int)\n$$\nCREATE INDEX CONCURRENTLY i ON a (id)\n$$\n";
+        List<Token> lexed = SqlLexer.tokenize(sql);
+        SqlStatementSplitter.SplitResult result = SqlStatementSplitter.splitWithTokens(
+                sql, lexed, true, "$$", true);
+
+        assertEquals(2, result.statements().size());
+        List<Token> second = io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords.within(
+                result.tokens(), result.statements().get(1).startOffset(),
+                result.statements().get(1).endOffset());
+        assertEquals(List.of("CREATE", "INDEX", "CONCURRENTLY", "i", "ON", "a", "(", "id", ")"),
+                second.stream().map(Token::text).toList());
+        assertEquals(3, second.getFirst().line());
     }
 
     /**

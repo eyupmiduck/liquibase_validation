@@ -9,7 +9,6 @@ import io.github.eyupmiduck.changelogvalidator.linter.model.ChangelogProject;
 import io.github.eyupmiduck.changelogvalidator.linter.model.RoutineBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlNormalizer;
-import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitter;
 
 import java.io.IOException;
@@ -413,10 +412,10 @@ public final class Linter {
                 // lines to the declaring XML element instead of starting at 1.
                 sql = "\n".repeat(source.line() - 1) + sql;
             }
-            List<Token> tokens = SqlLexer.tokenize(sql);
-            List<SqlStatement> statements = SqlStatementSplitter.split(sql, tokens, source.splitStatements(),
-                    source.endDelimiter(), source.stripComments());
-            units.add(new SqlUnit(source, file, sql, tokens, statements));
+            List<Token> initialTokens = SqlLexer.tokenize(sql);
+            SqlStatementSplitter.SplitResult split = SqlStatementSplitter.splitWithTokens(
+                    sql, initialTokens, source.splitStatements(), source.endDelimiter(), source.stripComments());
+            units.add(new SqlUnit(source, file, sql, split.tokens(), split.statements()));
         }
         return units;
     }
