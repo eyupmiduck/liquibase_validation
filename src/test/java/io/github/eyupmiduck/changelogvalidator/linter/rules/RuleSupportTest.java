@@ -98,4 +98,43 @@ class RuleSupportTest {
         assertNull(RuleSupport.createdTableAt(words("CREATE TEMPORARY TABLE IF NOT EXISTS t (id int)"), 0));
         assertNull(RuleSupport.createdTableAt(words("CREATE INDEX i ON t (id)"), 0));
     }
+    /**
+     * Every transaction-forbidden family has a stable public statement label
+     * used for whitelist matching.
+     */
+    @Test
+    @SuppressWarnings("deprecation")
+    void pinsEveryFamilyDisplayLabel() {
+        java.util.Map<io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family,
+                String> expected = java.util.Map.ofEntries(
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.CREATE_INDEX_CONCURRENTLY, "CREATE INDEX CONCURRENTLY"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.DROP_INDEX_CONCURRENTLY, "DROP INDEX CONCURRENTLY"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.REFRESH_MATERIALIZED_VIEW_CONCURRENTLY, "REFRESH MATERIALIZED VIEW CONCURRENTLY"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.REINDEX_CONCURRENTLY, "REINDEX CONCURRENTLY"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.REINDEX, "REINDEX DATABASE/SYSTEM/SCHEMA"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.DETACH_PARTITION_CONCURRENTLY, "ALTER TABLE ... DETACH PARTITION CONCURRENTLY"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.CREATE_DATABASE, "CREATE DATABASE"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.DROP_DATABASE, "DROP DATABASE"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.CREATE_TABLESPACE, "CREATE TABLESPACE"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.DROP_TABLESPACE, "DROP TABLESPACE"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.ALTER_SYSTEM, "ALTER SYSTEM"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.VACUUM, "VACUUM"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.ALTER_TYPE_ADD_VALUE, "ALTER TYPE ... ADD VALUE"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.CLUSTER, "CLUSTER"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.ALTER_DATABASE_SET_TABLESPACE, "ALTER DATABASE ... SET TABLESPACE"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.CREATE_SUBSCRIPTION, "CREATE SUBSCRIPTION"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.DROP_SUBSCRIPTION, "DROP SUBSCRIPTION"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.ALTER_SUBSCRIPTION_REFRESH_PUBLICATION, "ALTER SUBSCRIPTION ... REFRESH PUBLICATION"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.DISCARD_ALL, "DISCARD ALL"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.COMMIT_PREPARED, "COMMIT PREPARED"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.ROLLBACK_PREPARED, "ROLLBACK PREPARED"),
+                java.util.Map.entry(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.CALL_COMMITTING_PROCEDURE, "CALL committing procedure"));
+
+        assertEquals(io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.values().length,
+                expected.size());
+        for (io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family family
+                : io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier.Family.values()) {
+            assertEquals(expected.get(family), RuleSupport.display(family));
+        }
+    }
 }

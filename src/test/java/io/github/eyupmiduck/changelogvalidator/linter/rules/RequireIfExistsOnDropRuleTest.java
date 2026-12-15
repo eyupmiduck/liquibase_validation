@@ -52,6 +52,24 @@ class RequireIfExistsOnDropRuleTest {
     }
 
     /**
+     * Each DROP kind carries its exact {@code statement} label for whitelist
+     * matching.
+     */
+    @Test
+    void pinsTheStatementLabelForEachKind() {
+        java.util.Map<String, String> expected = java.util.Map.of(
+                "DROP TABLE t", "DROP TABLE",
+                "DROP VIEW v", "DROP VIEW",
+                "DROP FUNCTION f()", "DROP FUNCTION",
+                "DROP PROCEDURE p()", "DROP PROCEDURE",
+                "DROP TRIGGER tr ON t", "DROP TRIGGER",
+                "DROP INDEX i", "DROP INDEX",
+                "DROP INDEX CONCURRENTLY i", "DROP INDEX");
+        expected.forEach((sql, statement) ->
+                assertEquals(statement, check(sql).getFirst().statement(), sql));
+    }
+
+    /**
      * A different DROP variant is not this rule's concern.
      */
     @Test

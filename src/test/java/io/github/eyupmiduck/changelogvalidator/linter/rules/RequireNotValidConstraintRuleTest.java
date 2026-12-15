@@ -31,6 +31,10 @@ class RequireNotValidConstraintRuleTest {
         assertTrue(check("ALTER TABLE public.t ADD CONSTRAINT c CHECK (x > 0) NOT VALID").isEmpty());
         assertEquals(1, check("ALTER TABLE public.t ADD FOREIGN KEY (x) REFERENCES other (id)").size());
         assertTrue(check("ALTER TABLE public.t ADD FOREIGN KEY (x) REFERENCES other (id) NOT VALID").isEmpty());
+        assertEquals("ALTER TABLE ... ADD CONSTRAINT",
+                check("ALTER TABLE public.t ADD CONSTRAINT c CHECK (x > 0)").getFirst().statement());
+        assertEquals("ALTER TABLE ... ADD CONSTRAINT",
+                check("ALTER TABLE public.t ADD FOREIGN KEY (x) REFERENCES other (id)").getFirst().statement());
         assertEquals(Severity.WARNING, new RequireNotValidConstraintRule().defaultSeverity());
         assertTrue(!new RequireNotValidConstraintRule().enabledByDefault());
     }
