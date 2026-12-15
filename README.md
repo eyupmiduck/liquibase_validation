@@ -1236,9 +1236,12 @@ The test is enabled in `verify`. When a schema is edited in place, disable it,
 cut a normal release as the new baseline, then re-enable it against that release;
 it is not permanently disabled.
 
-When there is no published release below the current version it skips (so a
-project's first release does not break its build), and it can be disabled for an
-offline run with `-Dskip.upgrade-test=true`. See
+When no published release is found (for example a 404 or an empty version
+list), the test fails instead of silently skipping, because a typo in the
+coordinates or a failed publication must not pass. For a project's first release,
+opt out explicitly with `-Dupgrade.expect-previous-release=false` (or override
+`previousReleaseRequired()`). It can be disabled for an offline run with
+`-Dskip.upgrade-test=true`. See
 [docs/adr/0005-previous-release-upgrade-test.md](docs/adr/0005-previous-release-upgrade-test.md).
 
 ## PL/pgSQL static analysis
