@@ -34,6 +34,9 @@ public final class ChangesetAuthorRequiredRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
+        if (!RuleSupport.appliesToPostgres(context.changeSet())) {
+            return List.of();
+        }
         if (!context.changeSet().author().isBlank()) {
             return List.of();
         }

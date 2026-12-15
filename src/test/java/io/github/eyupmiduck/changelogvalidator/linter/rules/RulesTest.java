@@ -5,11 +5,15 @@ import io.github.eyupmiduck.changelogvalidator.linter.Linter;
 import io.github.eyupmiduck.changelogvalidator.linter.ProjectAnalysisRule;
 import io.github.eyupmiduck.changelogvalidator.linter.ProjectRule;
 import io.github.eyupmiduck.changelogvalidator.linter.Rule;
+import io.github.eyupmiduck.changelogvalidator.linter.RuleContext;
 import io.github.eyupmiduck.changelogvalidator.linter.Severity;
+import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfig;
 import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
 import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
@@ -215,5 +219,61 @@ class RulesTest {
                 RunInTransactionRequiredRule.ID, new LinterConfig.RuleSettings(null,
                         Map.of("committingProcedures", "ddl_utils.ensure_*"))));
         assertThrows(IllegalArgumentException.class, () -> Rules.all(notAList));
+    }
+
+    private static Stream<Rule> changesetRules() {
+        return Rules.all((Integer) null).stream();
+    }
+
+    private static RuleContext oracleContext(String ruleId) {
+        if (ruleId.equals(SingleStatementRule.ID)) {
+            return oracleContext(false, false, false,
+                    List.of(RuleTestSupport.unit("CREATE INDEX CONCURRENTLY a ON t (c);"
+                            + " CREATE INDEX CONCURRENTLY b ON t (c);")),
+                    List.of(), "001-x", "a");
+        }
+        if (ruleId.equals(PreferSingleStatementRule.ID)) {
+            return oracleContext(false, false, false,
+                    List.of(RuleTestSupport.unit("SELECT 1; SELECT 2;")),
+                    List.of(), "001-x", "a");
+        }
+        if (ruleId.equals(RequireRollbackParityRule.ID)) {
+            return oracleContext(true, false, true,
+                    List.of(RuleTestSupport.unit("CREATE TABLE a (x int); CREATE TABLE b (x int);")),
+                    List.of(RuleTestSupport.unit("DROP TABLE a;")), "001-x", "a");
+        }
+        String sql = "CREATE INDEX CONCURRENTLY idxc ON t (c);"
+                + " CREATE INDEX idx ON t (c); DROP INDEX idx;"
+                + " ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0); DROP TABLE t;"
+                + " CREATE TRIGGER tr BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f();"
+                + " CREATE DOMAIN d AS int; VACUUM; SELECT 'unterminated";
+        SqlUnit inline = RuleTestSupport.unit(sql);
+        SqlUnit routine = RuleTestSupport.unit(SqlSource.Kind.ROUTINE_BODY,
+                "CREATE FUNCTION app.f(x int) RETURNS void AS $$ BEGIN"
+                        + " SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END; $$ LANGUAGE plpgsql;");
+        SqlUnit mismatchedFile = RuleTestSupport.unit(SqlSource.Kind.SQL_FILE, "SELECT 1;");
+        return oracleContext(true, false, false, List.of(inline, routine, mismatchedFile),
+                List.of(), "001-x", "");
+    }
+
+    private static RuleContext oracleContext(boolean runInTransaction, boolean runOnChange,
+                                             boolean rollbackDefined, List<SqlUnit> forward,
+                                             List<SqlUnit> rollback, String id, String author) {
+        ChangeSet changeSet = new ChangeSet(id, author, Path.of("/db/changelog.xml"),
+                runInTransaction, runOnChange, "oracle", null, null,
+                forward.stream().map(SqlUnit::source).toList(), rollbackDefined,
+                rollback.stream().map(SqlUnit::source).toList());
+        return new RuleContext(changeSet, forward, rollback);
+    }
+
+    /**
+     * Every per-changeset rule skips a changeset scoped to another database, even
+     * when given SQL and attributes that would otherwise trigger it.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("changesetRules")
+    void everyChangesetRuleSkipsANonPostgresChangeset(Rule rule) {
+        assertTrue(rule.check(oracleContext(rule.id())).isEmpty(),
+                () -> rule.id() + " reported a finding for an oracle-only changeset");
     }
 }
