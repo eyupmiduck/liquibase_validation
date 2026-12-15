@@ -96,9 +96,120 @@ final class ConcurrentIndexes {
                 if (candidate != null) {
                     result.add(candidate);
                 }
+            } else if (tokens.get(i).matchesKeyword("ALTER")
+                    && TokenWords.at(tokens, i + 1, "TABLE")) {
+                alterTableConstraints(tokens, i, unit, result);
             }
         }
         return result;
+    }
+
+    private static void alterTableConstraints(List<Token> tokens, int alter, SqlUnit unit,
+                                              List<Candidate> result) {
+        int cursor = alter + 2;
+        if (TokenWords.at(tokens, cursor, "IF") && TokenWords.at(tokens, cursor + 1, "EXISTS")) {
+            cursor += 2;
+        }
+        if (TokenWords.at(tokens, cursor, "ONLY")) {
+            cursor++;
+        }
+        String table = RuleSupport.qualifiedName(tokens, cursor);
+        if (table == null) {
+            return;
+        }
+        int end = commandEnd(tokens, cursor);
+        int depth = 0;
+        for (int i = cursor + 1; i < end; i++) {
+            Token token = tokens.get(i);
+            if (token.type() == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.PUNCTUATION) {
+                if (token.text().equals("(")) {
+                    depth++;
+                } else if (token.text().equals(")")) {
+                    if (depth > 0) {
+                        depth--;
+                    }
+                }
+            }
+            if (depth != 0 || !token.matchesKeyword("ADD")) {
+                continue;
+            }
+            int clause = i + 1;
+            if (TokenWords.at(tokens, clause, "CONSTRAINT")) {
+                clause++;
+                if (clause < end && RuleSupport.identifier(tokens.get(clause)) != null) {
+                    clause++;
+                }
+            } else if (clause < end && RuleSupport.identifier(tokens.get(clause)) != null
+                    && (TokenWords.at(tokens, clause + 1, "UNIQUE")
+                    || TokenWords.at(tokens, clause + 1, "PRIMARY"))) {
+                clause++;
+            }
+            boolean unique = clause < end && TokenWords.at(tokens, clause, "UNIQUE");
+            boolean primary = clause + 1 < end && TokenWords.at(tokens, clause, "PRIMARY")
+                    && TokenWords.at(tokens, clause + 1, "KEY");
+            if (!unique && !primary) {
+                continue;
+            }
+            int clauseEnd = constraintClauseEnd(tokens, clause, end);
+            boolean usingIndex = false;
+            for (int j = clause; j + 1 < clauseEnd; j++) {
+                if (tokens.get(j).matchesKeyword("USING")
+                        && tokens.get(j + 1).matchesKeyword("INDEX")) {
+                    usingIndex = true;
+                    break;
+                }
+            }
+            if (!usingIndex) {
+                result.add(new Candidate(unique ? Kind.ADD_UNIQUE : Kind.ADD_PRIMARY_KEY,
+                        table, unit, token));
+            }
+            i = clauseEnd - 1;
+        }
+    }
+
+    private static int constraintClauseEnd(List<Token> tokens, int from, int end) {
+        int depth = 0;
+        for (int i = from; i < end; i++) {
+            Token token = tokens.get(i);
+            if (token.type() == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.PUNCTUATION) {
+                if (token.text().equals("(")) {
+                    depth++;
+                } else if (token.text().equals(")")) {
+                    if (depth > 0) {
+                        depth--;
+                    }
+                } else if (depth == 0 && token.text().equals(",")) {
+                    return i;
+                }
+            }
+            if (depth == 0 && i > from && token.matchesKeyword("ADD")) {
+                return i;
+            }
+        }
+        return end;
+    }
+
+    private static int commandEnd(List<Token> tokens, int from) {
+        int depth = 0;
+        for (int i = from; i < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (token.type() == io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType.PUNCTUATION) {
+                if (token.text().equals("(")) {
+                    depth++;
+                } else if (token.text().equals(")")) {
+                    if (depth > 0) {
+                        depth--;
+                    }
+                } else if (depth == 0 && token.text().equals(";")) {
+                    return i;
+                }
+            }
+            if (depth == 0 && i > from && token.matchesKeyword("ALTER")
+                    && TokenWords.at(tokens, i + 1, "TABLE")) {
+                return i;
+            }
+        }
+        return tokens.size();
     }
 
     private static Candidate createIndex(List<Token> tokens, int start, SqlUnit unit) {
@@ -151,14 +262,24 @@ final class ConcurrentIndexes {
         /**
          * {@code DROP INDEX}.
          */
-        DROP
+        DROP,
+
+        /**
+         * {@code ALTER TABLE ... ADD UNIQUE} without {@code USING INDEX}.
+         */
+        ADD_UNIQUE,
+
+        /**
+         * {@code ALTER TABLE ... ADD PRIMARY KEY} without {@code USING INDEX}.
+         */
+        ADD_PRIMARY_KEY
     }
 
     /**
      * A non-concurrent index statement.
      *
      * @param kind  the command
-     * @param table the normalised indexed table for {@link Kind#CREATE}, otherwise null
+     * @param table the normalised indexed table for index-creating candidates, otherwise null
      * @param unit  the SQL unit the statement is in
      * @param token the phrase's first token, for the location
      */

@@ -90,8 +90,8 @@ class RequireConcurrentIndexCreationRuleTest {
                 .check(RuleTestSupport.context("CREATE TABLE t (c int); CREATE INDEX idx ON t (c);")).isEmpty());
         assertTrue(new RequireConcurrentIndexCreationRule()
                 .check(RuleTestSupport.context("CREATE TABLE public.t (c int); CREATE INDEX idx ON public.t (c);")).isEmpty());
-        assertTrue(new RequireConcurrentIndexCreationRule()
-                .check(RuleTestSupport.context("CREATE UNLOGGED TABLE IF NOT EXISTS t (c int); CREATE INDEX idx ON t (c);")).isEmpty());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("CREATE UNLOGGED TABLE IF NOT EXISTS t (c int); CREATE INDEX idx ON t (c);")).size());
         // A qualified CREATE TABLE and an unqualified index (and the reverse) name
         // the same table, so the fresh-schema exemption applies.
         assertTrue(new RequireConcurrentIndexCreationRule()
@@ -101,6 +101,36 @@ class RequireConcurrentIndexCreationRuleTest {
 
         assertEquals(1, new RequireConcurrentIndexCreationRule()
                 .check(RuleTestSupport.context("CREATE TABLE other (c int); CREATE INDEX idx ON t (c);")).size());
+    }
+
+    /**
+     * ADD UNIQUE and ADD PRIMARY KEY build an index unless USING INDEX is given,
+     * and IF NOT EXISTS does not make the table fresh.
+     */
+    @Test
+    void reportsAddUniqueAndPrimaryKeyIndexBuilds() {
+        List<Rule.Violation> unique = new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD UNIQUE (c);"));
+        assertEquals(1, unique.size());
+        assertEquals("ALTER TABLE ... ADD UNIQUE", unique.getFirst().statement());
+        assertTrue(unique.getFirst().message().contains("t"), unique.getFirst().message());
+
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD CONSTRAINT uq UNIQUE (c);")).size());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD PRIMARY KEY (c);")).size());
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD CONSTRAINT pk PRIMARY KEY USING INDEX idx;"))
+                .isEmpty());
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD COLUMN c int;")).isEmpty());
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("CREATE TABLE t (c int); ALTER TABLE t ADD UNIQUE (c);")).isEmpty());
+        assertEquals(2, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD UNIQUE (c), ADD PRIMARY KEY (d);")).size());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("CREATE TABLE IF NOT EXISTS t (c int);"
+                        + " ALTER TABLE t ADD UNIQUE (c);")).size());
     }
 
     /**

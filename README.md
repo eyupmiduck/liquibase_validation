@@ -277,8 +277,10 @@ include:
 
 Adapted from Squawk. A plain `CREATE INDEX` holds a lock that blocks writes for
 the whole build; `CONCURRENTLY` avoids it. The rule reports a `CREATE [UNIQUE]
-INDEX` whose table is not created in the same changeset (a fresh schema may build
-its indexes non-concurrently). It is a token-level heuristic: qualified and
+INDEX` and `ALTER TABLE ... ADD UNIQUE`/`ADD PRIMARY KEY` without `USING INDEX`
+whose table is not created by a plain `CREATE TABLE` in the same changeset (a
+fresh schema may build its indexes non-concurrently; `CREATE TABLE IF NOT EXISTS`
+does not prove the table is fresh). It is a token-level heuristic: qualified and
 unqualified table references are not reconciled. It is a warning and opt-in.
 
 ```xml

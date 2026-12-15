@@ -78,15 +78,30 @@ public final class RequireConcurrentIndexCreationRule implements Rule {
 
     private void collect(List<SqlUnit> units, Set<String> created, List<Violation> violations) {
         for (ConcurrentIndexes.Candidate candidate : ConcurrentIndexes.find(units)) {
-            if (candidate.kind() != ConcurrentIndexes.Kind.CREATE || isCreated(created, candidate.table())) {
+            boolean createIndex = candidate.kind() == ConcurrentIndexes.Kind.CREATE;
+            boolean addConstraint = candidate.kind() == ConcurrentIndexes.Kind.ADD_UNIQUE
+                    || candidate.kind() == ConcurrentIndexes.Kind.ADD_PRIMARY_KEY;
+            if ((!createIndex && !addConstraint) || isCreated(created, candidate.table())) {
                 continue;
             }
-            violations.add(new Violation(
-                    "CREATE INDEX",
-                    "CREATE INDEX without CONCURRENTLY blocks writes on " + candidate.table()
-                            + " while the index builds",
-                    "Build the index with CREATE INDEX CONCURRENTLY in a runInTransaction=\"false\" changeset.",
-                    candidate.unit().file(), candidate.token().line(), candidate.token().column()));
+            if (createIndex) {
+                violations.add(new Violation(
+                        "CREATE INDEX",
+                        "CREATE INDEX without CONCURRENTLY blocks writes on " + candidate.table()
+                                + " while the index builds",
+                        "Build the index with CREATE INDEX CONCURRENTLY in a runInTransaction=\"false\" changeset.",
+                        candidate.unit().file(), candidate.token().line(), candidate.token().column()));
+            } else {
+                boolean unique = candidate.kind() == ConcurrentIndexes.Kind.ADD_UNIQUE;
+                String constraint = unique ? "UNIQUE" : "PRIMARY KEY";
+                violations.add(new Violation(
+                        "ALTER TABLE ... ADD " + constraint,
+                        "ADD " + constraint + " builds an index without CONCURRENTLY on " + candidate.table()
+                                + ", blocking writes while it builds",
+                        "Create a " + constraint + " index CONCURRENTLY first, then add the constraint"
+                                + " USING INDEX in a separate changeset.",
+                        candidate.unit().file(), candidate.token().line(), candidate.token().column()));
+            }
         }
     }
 

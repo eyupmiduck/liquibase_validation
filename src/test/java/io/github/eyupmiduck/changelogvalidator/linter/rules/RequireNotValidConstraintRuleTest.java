@@ -127,6 +127,16 @@ class RequireNotValidConstraintRuleTest {
     }
 
     /**
+     * CREATE TABLE IF NOT EXISTS may be a no-op, so it does not make the table
+     * fresh for the validating-constraint exemption.
+     */
+    @Test
+    void doesNotExemptIfNotExistsTable() {
+        assertEquals(1, check("CREATE TABLE IF NOT EXISTS t (x integer);"
+                + " ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0)").size());
+    }
+
+    /**
      * A validating constraint in a later ADD clause is still reported; an earlier
      * clause that is not a CHECK/FOREIGN KEY must not abandon the statement.
      */

@@ -281,7 +281,9 @@ final class RuleSupport {
         int name = table + 1;
         if (TokenWords.at(tokens, name, "IF") && TokenWords.at(tokens, name + 1, "NOT")
                 && TokenWords.at(tokens, name + 2, "EXISTS")) {
-            name += 3;
+            // IF NOT EXISTS may be a no-op on an existing table, so it is not
+            // proof that the table is fresh for lock-safety exemptions.
+            return -1;
         }
         return name;
     }
