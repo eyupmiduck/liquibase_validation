@@ -53,6 +53,9 @@ class PrivilegeContractTest extends PrivilegeContract {
             statement.execute("CREATE DOMAIN " + SCHEMA + ".clean_domain AS integer CHECK (VALUE > 0)");
             statement.execute("REVOKE USAGE ON DOMAIN " + SCHEMA + ".clean_domain FROM public");
             statement.execute("GRANT USAGE ON DOMAIN " + SCHEMA + ".clean_domain TO " + CALLER);
+            statement.execute("CREATE TABLE " + SCHEMA + ".widget (id integer)");
+            statement.execute("REVOKE USAGE ON TYPE " + SCHEMA + ".widget FROM public");
+            statement.execute("CREATE SEQUENCE " + SCHEMA + ".widget_seq");
         }
     }
 

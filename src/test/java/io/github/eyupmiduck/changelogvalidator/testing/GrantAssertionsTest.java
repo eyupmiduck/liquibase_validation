@@ -45,8 +45,13 @@ class GrantAssertionsTest extends PostgresTestBase {
             statement.execute("GRANT USAGE ON DOMAIN grants_clean.clean_domain TO checker");
 
             statement.execute("CREATE SCHEMA grants_leaky");
+            statement.execute("GRANT CREATE ON SCHEMA grants_leaky TO public");
             statement.execute("CREATE FUNCTION grants_leaky.f() RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$");
             statement.execute("CREATE DOMAIN grants_leaky.leaky_domain AS text");
+            statement.execute("CREATE TABLE grants_leaky.widget (id integer)");
+            statement.execute("GRANT SELECT ON grants_leaky.widget TO public");
+            statement.execute("CREATE SEQUENCE grants_leaky.widget_seq");
+            statement.execute("GRANT USAGE ON SEQUENCE grants_leaky.widget_seq TO public");
 
             statement.execute("CREATE SCHEMA grants_missing");
             statement.execute("CREATE FUNCTION grants_missing.f() RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$");
@@ -64,6 +69,29 @@ class GrantAssertionsTest extends PostgresTestBase {
             GrantAssertions.assertRoleCanExecuteEveryCallableRoutine(owner, List.of("grants_clean"), "checker");
             GrantAssertions.assertTypeIsNotUsableByPublic(owner, "grants_clean", "clean_domain");
             GrantAssertions.assertRoleHasExplicitUsageOnType(owner, "grants_clean", "clean_domain", "checker");
+            GrantAssertions.assertNoSchemaIsUsableByPublic(owner, List.of("grants_clean"));
+            GrantAssertions.assertNoRelationIsUsableByPublic(owner, List.of("grants_clean"));
+            GrantAssertions.assertNoSequenceIsUsableByPublic(owner, List.of("grants_clean"));
+            GrantAssertions.assertNoTypeIsUsableByPublic(owner, List.of("grants_clean"));
+        }
+    }
+
+    /**
+     * A schema with {@code PUBLIC} {@code CREATE}, a table with {@code PUBLIC}
+     * {@code SELECT} and a sequence with a {@code PUBLIC} grant are each
+     * reported.
+     */
+    @Test
+    void publicSchemaTableAndSequenceGrantsAreReported() throws Exception {
+        try (Connection owner = openOwnerConnection()) {
+            assertThrows(AssertionError.class,
+                    () -> GrantAssertions.assertNoSchemaIsUsableByPublic(owner, List.of("grants_leaky")));
+            assertThrows(AssertionError.class,
+                    () -> GrantAssertions.assertNoRelationIsUsableByPublic(owner, List.of("grants_leaky")));
+            assertThrows(AssertionError.class,
+                    () -> GrantAssertions.assertNoSequenceIsUsableByPublic(owner, List.of("grants_leaky")));
+            assertThrows(AssertionError.class,
+                    () -> GrantAssertions.assertNoTypeIsUsableByPublic(owner, List.of("grants_leaky")));
         }
     }
 
@@ -125,6 +153,22 @@ class GrantAssertionsTest extends PostgresTestBase {
         GrantAssertions.assertGrantRollbackMirrors(
                 "testing/grants-variants-forward.sql", "app_caller",
                 "testing/grants-variants-rollback.sql");
+        GrantAssertions.assertGrantRollbackMirrors(
+                "testing/grants-objects-forward.sql", "app_caller",
+                "testing/grants-objects-rollback.sql");
+
+        AssertionError objectMissing = assertThrows(AssertionError.class,
+                () -> GrantAssertions.assertGrantRollbackMirrors(
+                        "testing/grants-objects-forward.sql", "app_caller",
+                        "testing/grants-objects-rollback-missing.sql"));
+        assertTrue(objectMissing.getMessage().contains("TABLE grants.widget"),
+                () -> "the missing table grant should be reported: " + objectMissing.getMessage());
+        AssertionError objectStale = assertThrows(AssertionError.class,
+                () -> GrantAssertions.assertGrantRollbackMirrors(
+                        "testing/grants-objects-forward.sql", "app_caller",
+                        "testing/grants-objects-rollback-stale.sql"));
+        assertTrue(objectStale.getMessage().contains("SCHEMA other"),
+                () -> "the stale schema revoke should be reported: " + objectStale.getMessage());
 
         AssertionError stale = assertThrows(AssertionError.class,
                 () -> GrantAssertions.assertGrantRollbackMirrors(

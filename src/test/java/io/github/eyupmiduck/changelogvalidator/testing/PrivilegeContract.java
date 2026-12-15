@@ -121,6 +121,36 @@ public abstract class PrivilegeContract extends PostgresTestBase {
     }
 
     /**
+     * No managed schema, relation or sequence grants any privilege to
+     * {@code PUBLIC}. A {@code PUBLIC} {@code CREATE} on a schema and a
+     * {@code PUBLIC} read grant on a table are both reported.
+     *
+     * @throws Exception if the catalog cannot be read
+     */
+    @Test
+    void schemasRelationsAndSequencesHaveNoPublicGrant() throws Exception {
+        try (Connection owner = openOwnerConnection()) {
+            GrantAssertions.assertNoSchemaIsUsableByPublic(owner, typeSchemas());
+            GrantAssertions.assertNoRelationIsUsableByPublic(owner, managedSchemas());
+            GrantAssertions.assertNoSequenceIsUsableByPublic(owner, managedSchemas());
+        }
+    }
+
+    /**
+     * Every non-array type in the managed schemas has an explicit ACL without a
+     * {@code PUBLIC} {@code USAGE} entry, including enums, composites, domains
+     * and table row types.
+     *
+     * @throws Exception if the catalog cannot be read
+     */
+    @Test
+    void managedTypesAreNotUsableByPublic() throws Exception {
+        try (Connection owner = openOwnerConnection()) {
+            GrantAssertions.assertNoTypeIsUsableByPublic(owner, typeSchemas());
+        }
+    }
+
+    /**
      * The caller can execute every callable routine, and at least one routine was
      * inspected.
      *

@@ -5,9 +5,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Collection;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -66,6 +64,127 @@ public final class GrantAssertions {
             }
             assertTrue(offenders.isEmpty(),
                     () -> "routines executable by PUBLIC: " + offenders);
+        }
+    }
+
+    /**
+     * Asserts that no schema in {@code schemas} grants any privilege to
+     * {@code PUBLIC}, including {@code CREATE} or {@code USAGE}.
+     *
+     * @param connection an open connection to the migrated database
+     * @param schemas    the schemas whose ACLs are checked
+     * @throws SQLException if the catalog cannot be read
+     */
+    public static void assertNoSchemaIsUsableByPublic(Connection connection, Collection<String> schemas)
+            throws SQLException {
+        assertNoPublicAcl(connection, schemas, "schema",
+                "SELECT n.nspname || ' (' || a.privilege_type || ')' "
+                        + "FROM pg_catalog.pg_namespace AS n "
+                        + "CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) AS a "
+                        + "WHERE n.nspname IN (%s) AND n.nspacl IS NOT NULL "
+                        + "AND a.grantee = 0 ORDER BY 1",
+                "schemas with a PUBLIC grant");
+    }
+
+    /**
+     * Asserts that no relation (table, partitioned table, view, materialized view
+     * or foreign table) in {@code schemas} grants any privilege to {@code PUBLIC}.
+     *
+     * @param connection an open connection to the migrated database
+     * @param schemas    the schemas whose relation ACLs are checked
+     * @throws SQLException if the catalog cannot be read
+     */
+    public static void assertNoRelationIsUsableByPublic(Connection connection, Collection<String> schemas)
+            throws SQLException {
+        assertNoPublicAcl(connection, schemas, "relation",
+                "SELECT n.nspname || '.' || c.relname || ' (' || a.privilege_type || ')' "
+                        + "FROM pg_catalog.pg_class AS c "
+                        + "JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace "
+                        + "CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) AS a "
+                        + "WHERE n.nspname IN (%s) AND c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+                        + "AND c.relacl IS NOT NULL AND a.grantee = 0 ORDER BY 1",
+                "relations with a PUBLIC grant");
+    }
+
+    /**
+     * Asserts that no sequence in {@code schemas} grants any privilege to
+     * {@code PUBLIC}.
+     *
+     * @param connection an open connection to the migrated database
+     * @param schemas    the schemas whose sequence ACLs are checked
+     * @throws SQLException if the catalog cannot be read
+     */
+    public static void assertNoSequenceIsUsableByPublic(Connection connection, Collection<String> schemas)
+            throws SQLException {
+        assertNoPublicAcl(connection, schemas, "sequence",
+                "SELECT n.nspname || '.' || c.relname || ' (' || a.privilege_type || ')' "
+                        + "FROM pg_catalog.pg_class AS c "
+                        + "JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace "
+                        + "CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) AS a "
+                        + "WHERE n.nspname IN (%s) AND c.relkind = 'S' "
+                        + "AND c.relacl IS NOT NULL AND a.grantee = 0 ORDER BY 1",
+                "sequences with a PUBLIC grant");
+    }
+
+    /**
+     * Asserts that every non-array type in {@code schemas} has an explicit ACL
+     * without a {@code PUBLIC} {@code USAGE} entry. A type with no ACL inherits
+     * PostgreSQL's default {@code PUBLIC} usage, so it is reported too.
+     *
+     * @param connection an open connection to the migrated database
+     * @param schemas    the schemas whose types are checked
+     * @throws SQLException if the catalog cannot be read
+     */
+    public static void assertNoTypeIsUsableByPublic(Connection connection, Collection<String> schemas)
+            throws SQLException {
+        String sql = """
+                SELECT n.nspname || '.' || t.typname
+                FROM pg_catalog.pg_type AS t
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = t.typnamespace
+                WHERE n.nspname IN (%s)
+                  AND t.typcategory <> 'A'
+                  AND t.typtype <> 'p'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.pg_depend AS d
+                      WHERE d.classid = 'pg_catalog.pg_type'::pg_catalog.regclass
+                        AND d.objid = t.oid
+                        AND d.deptype = 'e'
+                  )
+                  AND (
+                      t.typacl IS NULL
+                      OR EXISTS (
+                          SELECT 1
+                          FROM pg_catalog.aclexplode(t.typacl) AS a
+                          WHERE a.privilege_type = 'USAGE' AND a.grantee = 0
+                      )
+                  )
+                ORDER BY 1
+                """.formatted(placeholders(schemas.size()));
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            bind(statement, schemas);
+            Set<String> offenders = new LinkedHashSet<>();
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    offenders.add(rows.getString(1));
+                }
+            }
+            assertTrue(offenders.isEmpty(),
+                    () -> "types usable by PUBLIC by default: " + offenders);
+        }
+    }
+
+    private static void assertNoPublicAcl(Connection connection, Collection<String> schemas,
+                                          String kind, String sql, String message) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql.formatted(placeholders(schemas.size())))) {
+            bind(statement, schemas);
+            Set<String> offenders = new LinkedHashSet<>();
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    offenders.add(rows.getString(1));
+                }
+            }
+            assertTrue(offenders.isEmpty(), () -> kind + " " + message + ": " + offenders);
         }
     }
 
@@ -215,10 +334,11 @@ public final class GrantAssertions {
      */
     public static void assertGrantRollbackMirrors(String forwardResource, String callerRole,
                                                   String rollbackResource) throws IOException {
+        String caller = Pattern.quote(callerRole);
         assertMirrors(forwardResource,
-                "GRANT EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+TO " + callerRole + ";",
+                "GRANT EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+TO " + caller + ";",
                 rollbackResource,
-                "REVOKE EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+FROM " + callerRole + ";",
+                "REVOKE EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+FROM " + caller + ";",
                 "every function granted to " + callerRole + " should be revoked in the rollback",
                 "the rollback revokes a function that the forward does not grant to " + callerRole);
         assertMirrors(forwardResource,
@@ -227,6 +347,83 @@ public final class GrantAssertions {
                 "GRANT EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+TO public;",
                 "every function revoked from PUBLIC should have its PUBLIC grant restored",
                 "the rollback grants PUBLIC a function that the forward does not revoke");
+        assertObjectGrantsMirrored(forwardResource, callerRole, rollbackResource);
+    }
+
+    /**
+     * Checks the non-routine caller grants: schema, type/domain, table and
+     * sequence privileges. A forward grant to the caller must be covered by a
+     * rollback revoke of the same privilege (or {@code ALL}) on the same object.
+     * A rollback revoke must also be covered by a forward grant or forward
+     * {@code REVOKE ALL} on that object, so a stale revoke is reported.
+     */
+    private static void assertObjectGrantsMirrored(String forwardResource, String callerRole,
+                                                   String rollbackResource) throws IOException {
+        Map<String, Map<String, Boolean>> forwardGrants = objectPrivileges(
+                forwardResource, "GRANT", callerRole);
+        Map<String, Map<String, Boolean>> forwardRevokes = objectPrivileges(
+                forwardResource, "REVOKE", callerRole);
+        Map<String, Map<String, Boolean>> rollbackRevokes = objectPrivileges(
+                rollbackResource, "REVOKE", callerRole);
+
+        Set<String> missing = new LinkedHashSet<>();
+        forwardGrants.forEach((object, privileges) -> privileges.forEach((privilege, all) -> {
+            if (!covers(rollbackRevokes.get(object), privilege)) {
+                missing.add(object + " (" + privilege + ")");
+            }
+        }));
+        assertTrue(missing.isEmpty(),
+                () -> "every object privilege granted to " + callerRole + " should be revoked in the rollback"
+                        + "; missing: " + missing);
+
+        Set<String> stale = new LinkedHashSet<>();
+        rollbackRevokes.forEach((object, privileges) -> privileges.forEach((privilege, all) -> {
+            if (!covers(forwardGrants.get(object), privilege)
+                    && !covers(forwardRevokes.get(object), privilege)) {
+                stale.add(object + " (" + privilege + ")");
+            }
+        }));
+        assertTrue(stale.isEmpty(),
+                () -> "the rollback revokes an object privilege that the forward does not grant to "
+                        + callerRole + "; stale: " + stale);
+    }
+
+    private static boolean covers(Map<String, Boolean> privileges, String privilege) {
+        return privileges != null
+                && (Boolean.TRUE.equals(privileges.get("ALL")) || privileges.containsKey(privilege));
+    }
+
+    /**
+     * Parses {@code action} statements for {@code role} into object ->
+     * privilege -> is-{@code ALL} maps. Function and procedure signatures are
+     * left to the routine-specific check.
+     */
+    private static Map<String, Map<String, Boolean>> objectPrivileges(String resource, String action,
+                                                                      String role) throws IOException {
+        Pattern pattern = Pattern.compile(
+                "\\b" + action + "\\s+([A-Za-z, ]+?)\\s+ON\\s+"
+                        + "(?:(TABLE|SEQUENCE|TYPE|DOMAIN|SCHEMA)\\s+)?"
+                        + "(\\S+)\\s+(?:TO|FROM)\\s+(" + Pattern.quote(role) + ")\\s*;",
+                Pattern.CASE_INSENSITIVE);
+        Matcher matcher = pattern.matcher(read(resource));
+        Map<String, Map<String, Boolean>> objects = new LinkedHashMap<>();
+        while (matcher.find()) {
+            String kind = matcher.group(2) == null ? "TABLE" : matcher.group(2).toUpperCase(Locale.ROOT);
+            if ("DOMAIN".equals(kind)) {
+                kind = "TYPE";
+            }
+            String object = kind + " " + matcher.group(3).toLowerCase(Locale.ROOT);
+            Set<String> privileges = Arrays.stream(matcher.group(1).split(","))
+                    .map(String::trim)
+                    .filter(value -> !value.isEmpty())
+                    .map(value -> value.toUpperCase(Locale.ROOT))
+                    .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+            for (String privilege : privileges) {
+                objects.computeIfAbsent(object, key -> new LinkedHashMap<>())
+                        .merge(privilege, "ALL".equals(privilege), Boolean::logicalOr);
+            }
+        }
+        return objects;
     }
 
     private static void assertMirrors(String forwardResource, String forwardRegex,

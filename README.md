@@ -1044,6 +1044,10 @@ before its routine READMEs are complete.
 `PrivilegeContract` checks the caller grants and the default-privilege hardening:
 
 - no routine in the profile's routine schemas is executable by `PUBLIC`
+- no managed schema, relation or sequence grants any privilege to `PUBLIC`
+- every non-array type in the managed schemas has an explicit ACL without a
+  `PUBLIC` `USAGE` entry, including enums, composites, domains and table row
+  types
 - the caller role can execute every callable routine (procedures and
   non-trigger functions)
 - every configured `applicationTypes()` entry is not usable by `PUBLIC`, and
@@ -1051,8 +1055,9 @@ before its routine READMEs are complete.
 - a routine and an enum type created after the default-privilege changeset do
   not regain `PUBLIC` access (skipped when `defaultPrivilegesExpected()` is
   false)
-- the grant changeset rollback mirrors the forward grants and has no stale
-  revoke or stale `PUBLIC` restore
+- the grant changeset rollback mirrors the forward grants for routines,
+  schemas, types/domains, tables and sequences, and has no stale revoke or stale
+  `PUBLIC` restore
 
 `applicationTypes()` is the configured type/domain list and must be non-empty.
 The routine checks fail when the routine schemas contain no routine. The default
