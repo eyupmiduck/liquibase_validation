@@ -114,6 +114,48 @@ public final class LiquibaseSession implements AutoCloseable {
     }
 
     /**
+     * Applies the next pending changeset, returning its id. This is the
+     * changeset-at-a-time counterpart to {@link #apply()}, used by contracts
+     * that compare the catalog before and after each changeset.
+     *
+     * @return the applied changeset id, or an empty list when nothing was
+     *         applied
+     */
+    public List<String> applyOne() {
+        List<String> pendingBefore = unrunChangeSets();
+        try {
+            liquibase.update(1, new Contexts(), new LabelExpression());
+        } catch (LiquibaseException e) {
+            throw new IllegalStateException("could not apply the next changeset: " + e.getMessage(), e);
+        }
+        List<String> pendingAfter = unrunChangeSets();
+        List<String> applied = new ArrayList<>(pendingBefore);
+        applied.removeAll(pendingAfter);
+        return List.copyOf(applied);
+    }
+
+    /**
+     * Rolls back the most recently applied changeset, returning its id. This is
+     * the changeset-at-a-time counterpart to {@link #rollbackAll()}.
+     *
+     * @return the rolled-back changeset id, or an empty list when nothing was
+     *         rolled back
+     */
+    public List<String> rollbackOne() {
+        List<String> pendingBefore = unrunChangeSets();
+        try {
+            liquibase.rollback(1, new Contexts(), new LabelExpression());
+        } catch (LiquibaseException e) {
+            throw new IllegalStateException("could not roll back the last changeset: " + e.getMessage(), e);
+        }
+        List<String> pendingAfter = unrunChangeSets();
+        List<String> rolledBack = new ArrayList<>(pendingAfter);
+        rolledBack.removeAll(pendingBefore);
+        Collections.reverse(rolledBack);
+        return List.copyOf(rolledBack);
+    }
+
+    /**
      * Rolls back every applied changeset in reverse execution order, returning
      * the ids that were undone.
      *

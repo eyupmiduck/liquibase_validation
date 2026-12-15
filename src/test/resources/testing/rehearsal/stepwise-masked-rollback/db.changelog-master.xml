@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <!-- The final DROP SCHEMA ... CASCADE hides the no-op rollback of 003, so
+         only a step-wise rollback comparison can detect the missing constraint
+         rollback. -->
+    <changeSet id="001-create-schema" author="lee.horner" dbms="postgresql">
+        <sql>CREATE SCHEMA stepwise_app;</sql>
+        <rollback>
+            <sql>DROP SCHEMA stepwise_app CASCADE;</sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="002-create-table" author="lee.horner" dbms="postgresql">
+        <sql>CREATE TABLE stepwise_app.items
+             (
+                 id integer
+             );</sql>
+        <rollback>
+            <sql>DROP TABLE stepwise_app.items;</sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="003-add-constraint" author="lee.horner" dbms="postgresql">
+        <sql>ALTER TABLE stepwise_app.items
+             ADD CONSTRAINT items_id_positive CHECK (id > 0);</sql>
+        <rollback>
+            <sql>SELECT 1;</sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

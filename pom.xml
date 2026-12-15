@@ -96,6 +96,13 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Runs contract subclasses on deliberately failing fixtures from a
+             test, so each contract proves it can fail rather than only pass. -->
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-testkit</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- Validates the SARIF reporter's output against the SARIF 2.1.0 schema,
              so the reporter cannot silently drift from the format GitHub code
              scanning consumes. Test scope only. Excludes the Jackson YAML and

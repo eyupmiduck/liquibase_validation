@@ -1087,8 +1087,12 @@ database, rolls every changeset back in reverse order, asserts the managed
 objects are gone or restored to the baseline, and applies the changelog again.
 It compares a `CatalogSnapshot` of `roundTripSchemas()` before the changelog,
 after rollback and after re-apply, so a rollback that leaves an object behind
-fails. The default rollback assertion also checks each managed schema is present
-exactly when it was in the baseline.
+fails. It also applies and rolls back one changeset at a time, comparing the
+catalog after every rollback with the catalog captured before that changeset
+was applied, so a later `DROP SCHEMA ... CASCADE` cannot hide a broken earlier
+rollback. Override `stepWiseRollback()` to `false` only when the changelog
+contains a `runAlways` changeset. The default rollback assertion also checks
+each managed schema is present exactly when it was in the baseline.
 
 `ChangelogReapplyContract` applies the changelog and its fixtures twice; the
 second run must apply no changeset and must not error. It proves that
