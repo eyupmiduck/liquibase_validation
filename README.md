@@ -970,9 +970,13 @@ real reference is stale and fails.
 The check reads routine bodies and signatures from the catalog and looks for
 `schema.object` references. A name in a comment or a string is not a reference,
 and dynamic SQL inside a dollar-quoted body is opaque, so the check sees
-statically written qualified references only. Extension-owned routines are
-excluded. The contract is non-vacuous: every configured schema must contain at
-least one routine, relation or type, so a misspelled schema cannot pass.
+statically written qualified references only. It also follows `pg_depend`:
+triggers, column defaults and types, views, constraints and SQL-standard
+`BEGIN ATOMIC` bodies that depend on a higher-schema object are reported, as is
+a routine whose pinned `search_path` names a higher schema. Extension-owned
+routines are excluded. The contract is non-vacuous: every configured schema must
+contain at least one routine, relation or type, so a misspelled schema cannot
+pass.
 
 ### Catalog comments
 

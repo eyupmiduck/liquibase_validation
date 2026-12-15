@@ -12,6 +12,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies {@link SchemaLayeringCheck} against a live catalog: a lower schema may
@@ -147,11 +148,12 @@ class SchemaLayeringCheckTest extends PostgresTestBase {
     }
 
     /**
-     * A SQL-standard body ({@code BEGIN ATOMIC}) stores no {@code prosrc} text to
-     * scan. The check must not fail, and the body is a documented blind spot.
+     * A SQL-standard body ({@code BEGIN ATOMIC}) stores no {@code prosrc} text,
+     * but its dependency is recorded in {@code pg_depend}, so the upward
+     * reference is still reported.
      */
     @Test
-    void handlesASqlStandardBodyWithoutFailing() throws SQLException {
+    void reportsASqlStandardBodyDependency() throws SQLException {
         try (Connection owner = openOwnerConnection();
              Statement statement = owner.createStatement()) {
             statement.execute("CREATE FUNCTION " + BOTTOM + ".atomic_body() RETURNS integer"
@@ -159,7 +161,77 @@ class SchemaLayeringCheckTest extends PostgresTestBase {
         }
 
         SchemaLayeringCheck.Report report = inspect(Set.of());
-        assertEquals(List.of(), report.unexpected(), report.unexpected().toString());
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(reference -> reference.fromSchema().equals(BOTTOM)
+                                && reference.toSchema().equals(TOP)),
+                report.unexpected().toString());
+    }
+
+    /**
+     * A trigger on a lower-schema table that runs a higher-schema function is
+     * reported through {@code pg_depend}, although the trigger text is not a
+     * routine body.
+     */
+    @Test
+    void reportsATriggerRunningAHigherSchemaFunction() throws SQLException {
+        try (Connection owner = openOwnerConnection();
+             Statement statement = owner.createStatement()) {
+            statement.execute("CREATE TABLE " + BOTTOM + ".trigger_table (id integer)");
+            statement.execute("CREATE FUNCTION " + TOP + ".touch() RETURNS trigger LANGUAGE plpgsql AS $$"
+                    + " BEGIN RETURN NEW; END; $$");
+            statement.execute("CREATE TRIGGER trigger_table_touch BEFORE UPDATE ON "
+                    + BOTTOM + ".trigger_table FOR EACH ROW EXECUTE FUNCTION " + TOP + ".touch()");
+        }
+
+        SchemaLayeringCheck.Report report = inspect(Set.of());
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(reference -> reference.fromSchema().equals(BOTTOM)
+                                && reference.toSchema().equals(TOP)
+                                && "touch".equals(reference.toObject())),
+                report.unexpected().toString());
+    }
+
+    /**
+     * A column default in a lower schema that calls a higher-schema function is
+     * reported through {@code pg_depend}.
+     */
+    @Test
+    void reportsAColumnDefaultCallingAHigherSchemaFunction() throws SQLException {
+        try (Connection owner = openOwnerConnection();
+             Statement statement = owner.createStatement()) {
+            statement.execute("CREATE FUNCTION " + TOP + ".next_id() RETURNS integer"
+                    + " LANGUAGE sql AS 'SELECT 1'");
+            statement.execute("CREATE TABLE " + BOTTOM + ".default_table"
+                    + " (id integer DEFAULT " + TOP + ".next_id())");
+        }
+
+        SchemaLayeringCheck.Report report = inspect(Set.of());
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(reference -> reference.fromSchema().equals(BOTTOM)
+                                && reference.toSchema().equals(TOP)
+                                && reference.fromRoutine().contains("default_table")),
+                report.unexpected().toString());
+    }
+
+    /**
+     * A routine whose pinned {@code search_path} names a higher schema is
+     * reported even when its body has no explicit reference.
+     */
+    @Test
+    void reportsAPinnedSearchPathNamingAHigherSchema() throws SQLException {
+        try (Connection owner = openOwnerConnection();
+             Statement statement = owner.createStatement()) {
+            statement.execute("CREATE FUNCTION " + BOTTOM + ".path_user() RETURNS integer"
+                    + " LANGUAGE sql SET search_path = " + TOP + ", pg_catalog AS 'SELECT 1'");
+        }
+
+        SchemaLayeringCheck.Report report = inspect(Set.of());
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(reference -> reference.fromSchema().equals(BOTTOM)
+                                && "path_user".equals(reference.fromRoutine())
+                                && reference.toSchema().equals(TOP)
+                                && reference.toObject() == null),
+                report.unexpected().toString());
     }
 
     /**
