@@ -79,6 +79,39 @@ class LinterTest {
     }
 
     /**
+     * A {@code <comment>} child of {@code <sql>} is not part of the SQL, so a
+     * comment with an apostrophe or leading text does not hide the statement's
+     * findings.
+     */
+    @Test
+    void lintsSqlWithACommentChild() throws IOException {
+        Path master = tempDir.resolve("master.xml");
+        Files.writeString(master, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog">
+                    <changeSet id="001-a" author="a" dbms="postgresql">
+                        <sql><comment>Build the index online</comment>
+                            CREATE INDEX CONCURRENTLY i ON t (c);</sql>
+                        <rollback/>
+                    </changeSet>
+                    <changeSet id="002-b" author="a" dbms="postgresql">
+                        <sql><comment>Don't block writes</comment>
+                            ALTER TABLE big ADD COLUMN c int;</sql>
+                        <rollback/>
+                    </changeSet>
+                </databaseChangeLog>
+                """);
+
+        ChangelogProject project = ChangelogModel.project(tempDir, master);
+        List<Finding> findings = Linter.withRules(
+                io.github.eyupmiduck.changelogvalidator.linter.rules.Rules.all((Integer) null)).lint(project);
+
+        List<String> ids = findings.stream().map(Finding::ruleId).toList();
+        assertTrue(ids.contains("changeset-run-in-transaction-required"), ids.toString());
+        assertTrue(ids.contains("block-raw-alter-table"), ids.toString());
+    }
+
+    /**
      * A formatted SQL changelog is parsed through {@code <include>} and a finding
      * points at the SQL line in the {@code .sql} file.
      */

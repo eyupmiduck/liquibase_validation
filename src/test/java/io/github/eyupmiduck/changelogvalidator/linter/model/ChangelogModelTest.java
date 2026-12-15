@@ -257,6 +257,33 @@ class ChangelogModelTest {
     }
 
     /**
+     * A {@code <comment>} child of {@code <sql>} or {@code <rollback>} is not
+     * concatenated into the SQL text, so it cannot hide or corrupt the statement.
+     */
+    @Test
+    void excludesCommentChildrenFromSqlText() throws IOException {
+        Path dir = Files.createDirectories(changelogRoot.resolve("commented"));
+        Path master = dir.resolve("master.xml");
+        Files.writeString(master, ChangelogTestSupport.changelog("""
+                <changeSet id="001-commented" author="a" dbms="postgresql">
+                    <sql><comment>Build the index online</comment>
+                        CREATE INDEX CONCURRENTLY i ON t (c);</sql>
+                    <rollback><comment>Don't block writes</comment>
+                        DROP INDEX CONCURRENTLY i;</rollback>
+                </changeSet>
+                """));
+
+        ChangeSet changeSet = ChangelogTestSupport.byId(ChangelogModel.changesets(dir, master), "001-commented");
+
+        String forward = changeSet.sqlSources().getFirst().text();
+        String rollback = changeSet.rollbackSources().getFirst().text();
+        assertFalse(forward.contains("Build the index online"), forward);
+        assertTrue(forward.stripLeading().startsWith("CREATE INDEX CONCURRENTLY"), forward);
+        assertFalse(rollback.contains("Don't block writes"), rollback);
+        assertTrue(rollback.stripLeading().startsWith("DROP INDEX CONCURRENTLY"), rollback);
+    }
+
+    /**
      * An unrecognised boolean spelling falls back to the attribute's default,
      * matching Liquibase's BooleanParser, instead of silently flipping a
      * default-true attribute to false.

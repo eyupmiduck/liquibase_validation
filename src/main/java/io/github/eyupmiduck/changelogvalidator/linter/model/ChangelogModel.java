@@ -6,6 +6,7 @@ import io.github.eyupmiduck.changelogvalidator.XmlDocuments;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
+import org.w3c.dom.Text;
 
 import java.io.File;
 import java.io.IOException;
@@ -265,9 +266,11 @@ public final class ChangelogModel {
             switch (tagName(child)) {
                 case "rollback" -> {
                     rollbackDefined = true;
-                    List<Element> rollbackChildren = childElements(child);
+                    List<Element> rollbackChildren = childElements(child).stream()
+                            .filter(rollbackChild -> !"comment".equals(tagName(rollbackChild)))
+                            .toList();
                     if (rollbackChildren.isEmpty()) {
-                        String text = child.getTextContent();
+                        String text = directText(child);
                         if (text != null && !text.isBlank()) {
                             rollbackSources.add(inlineSql(text, lines.getOrDefault(child, 1)));
                         }
@@ -749,7 +752,7 @@ public final class ChangelogModel {
             case "sql" -> List.of(new SqlSource(
                     SqlSource.Kind.INLINE_SQL,
                     null,
-                    element.getTextContent(),
+                    directText(element),
                     booleanAttribute(element, "splitStatements", true),
                     delimiterAttribute(element),
                     booleanAttribute(element, "stripComments", false),
@@ -771,7 +774,7 @@ public final class ChangelogModel {
         if (!element.getAttribute("path").isBlank()) {
             return fileSource(SqlSource.Kind.ROUTINE_BODY, root, changelogFile, element, line);
         }
-        String text = element.getTextContent();
+        String text = directText(element);
         if (text == null || text.isBlank()) {
             return List.of();
         }
@@ -845,6 +848,22 @@ public final class ChangelogModel {
 
     private static String optionalAttribute(Element element, String name) {
         return element.hasAttribute(name) ? element.getAttribute(name) : null;
+    }
+
+    /**
+     * Returns only the direct text and CDATA children of {@code element}, so a
+     * {@code <comment>} child (which Liquibase stores separately) is not
+     * concatenated into the SQL.
+     */
+    private static String directText(Element element) {
+        StringBuilder text = new StringBuilder();
+        NodeList children = element.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Text node) {
+                text.append(node.getData());
+            }
+        }
+        return text.toString();
     }
 
     private static List<Element> childElements(Element parent) {
