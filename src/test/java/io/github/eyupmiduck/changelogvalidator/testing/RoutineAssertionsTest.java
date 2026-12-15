@@ -132,6 +132,21 @@ class RoutineAssertionsTest extends PostgresTestBase {
     }
 
     /**
+     * A schema with no PL/pgSQL routine is rejected instead of passing
+     * vacuously.
+     */
+    @Test
+    void rejectsASchemaWithoutPlpgsqlRoutines() throws Exception {
+        try (Connection owner = openOwnerConnection()) {
+            AssertionError failure = assertThrows(AssertionError.class,
+                    () -> RoutineAssertions.assertRoutinesPassPlpgsqlCheck(
+                            owner, List.of(PUBLIC_SCHEMA), List.of()));
+            org.junit.jupiter.api.Assertions.assertTrue(
+                    failure.getMessage().contains("no PL/pgSQL routines"), failure.getMessage());
+        }
+    }
+
+    /**
      * The whitelist-resource overload fails loudly when the resource is absent,
      * rather than NPE-ing later.
      */

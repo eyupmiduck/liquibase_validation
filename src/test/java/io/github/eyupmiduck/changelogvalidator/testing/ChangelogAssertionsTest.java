@@ -108,4 +108,46 @@ class ChangelogAssertionsTest {
         assertThrows(java.io.IOException.class,
                 () -> ChangelogAssertions.assertNoOrphanedSqlFiles(missing, missing.resolve("master.xml")));
     }
+
+    /**
+     * An empty changes tree fails the numbering check instead of passing
+     * because there was nothing to inspect.
+     */
+    @Test
+    void rejectsAChangesTreeWithoutSqlFiles(@TempDir Path root) throws IOException {
+        Path changes = Files.createDirectories(root.resolve("changes"));
+
+        AssertionError failure = assertThrows(AssertionError.class,
+                () -> ChangelogAssertions.assertSqlFilesAreNumbered(changes));
+        assertTrue(failure.getMessage().contains("no SQL files"), failure.getMessage());
+    }
+
+    /**
+     * A changelog graph with no changesets fails the naming check instead of
+     * passing because no id was inspected.
+     */
+    @Test
+    void rejectsAChangelogWithoutChangesets(@TempDir Path root) throws IOException {
+        Path master = root.resolve("db.changelog-master.xml");
+        Files.writeString(master, io.github.eyupmiduck.changelogvalidator.ChangelogTestSupport.changelog(""));
+
+        AssertionError failure = assertThrows(AssertionError.class,
+                () -> ChangelogAssertions.assertChangeSetsFollowNaming(root, master, IDS));
+        assertTrue(failure.getMessage().contains("no changeSet ids"), failure.getMessage());
+    }
+
+    /**
+     * An empty routine tree fails instead of passing because no routine file was
+     * inspected.
+     */
+    @Test
+    void rejectsAnEmptyRoutineTree(@TempDir Path root) throws IOException {
+        Files.createDirectories(root.resolve("functions"));
+        Files.createDirectories(root.resolve("procedures"));
+        Files.createDirectories(root.resolve("triggers"));
+
+        AssertionError failure = assertThrows(AssertionError.class,
+                () -> ChangelogAssertions.assertRoutineFilesFollowConvention(root));
+        assertTrue(failure.getMessage().contains("no routine files"), failure.getMessage());
+    }
 }

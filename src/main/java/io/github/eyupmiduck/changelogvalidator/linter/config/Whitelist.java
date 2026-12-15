@@ -13,12 +13,12 @@ import java.util.*;
  * The accepted linter findings, loaded from
  * {@code .liquibase-linter-whitelist.yml}.
  *
- * <p>An entry matches a finding field by field; a field it omits matches any
- * value, so an entry can be narrowed to the fields that identify it. Matching is
- * fail-closed: a finding no entry accepts is reported, an entry that matches no
- * finding is stale and reported, and a finding that matches several entries is
- * rejected as ambiguous. The latter two keep the whitelist from rotting or
- * becoming a catch-all.
+ * <p>An entry requires a {@code rule} plus a {@code changeset} or {@code file}
+ * narrowing selector, so a single selector cannot become a permanent catch-all.
+ * Any further omitted field matches any value. Matching is fail-closed: a finding
+ * no entry accepts is reported, an entry that matches no finding is stale and
+ * reported, and a finding that matches several entries is rejected as ambiguous.
+ * The latter two keep the whitelist from rotting or becoming a catch-all.
  */
 public final class Whitelist {
 
@@ -252,9 +252,13 @@ public final class Whitelist {
             if (reason == null || reason.isBlank()) {
                 throw new IllegalArgumentException("whitelist entry must set a non-empty reason");
             }
-            if (rule == null && file == null && changeset == null && statement == null) {
+            if (rule == null || rule.isBlank()) {
                 throw new IllegalArgumentException(
-                        "whitelist entry must set at least one of rule, file, changeset or statement");
+                        "whitelist entry must set a non-blank rule");
+            }
+            if ((file == null || file.isBlank()) && (changeset == null || changeset.isBlank())) {
+                throw new IllegalArgumentException(
+                        "whitelist entry must set rule plus changeset or file");
             }
             if (isBlank(rule) || isBlank(changeset) || isBlank(statement) || isBlank(file)) {
                 throw new IllegalArgumentException(

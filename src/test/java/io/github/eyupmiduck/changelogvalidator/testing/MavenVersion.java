@@ -53,6 +53,21 @@ final class MavenVersion {
     }
 
     /**
+     * Returns a snapshot version without its {@code SNAPSHOT} qualifier, which
+     * is the release the snapshot was cut from. A non-snapshot version is
+     * returned unchanged.
+     *
+     * @param version the version string
+     * @return the snapshot's base version
+     */
+    static String snapshotBase(String version) {
+        if (version == null) {
+            return null;
+        }
+        return version.replaceFirst("(?i)(?:^|[-._])SNAPSHOT(?:$|[-._]).*", "");
+    }
+
+    /**
      * Compares two version strings.
      *
      * @param left  the left version

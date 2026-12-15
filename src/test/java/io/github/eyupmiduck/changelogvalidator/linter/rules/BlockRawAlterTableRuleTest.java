@@ -89,6 +89,30 @@ class BlockRawAlterTableRuleTest {
     }
 
     /**
+     * IF EXISTS and ONLY prefixes are skipped when extracting the table name,
+     * and the finding points at the ALTER token on its line and column.
+     */
+    @Test
+    void handlesIfExistsAndOnlyAndReportsAlterLocation() {
+        List<Rule.Violation> ifExists = check("ALTER TABLE IF EXISTS s.t ADD COLUMN c int;");
+        assertEquals(1, ifExists.size());
+        assertTrue(ifExists.getFirst().message().contains("on s.t "), ifExists.getFirst().message());
+
+        List<Rule.Violation> only = check("ALTER TABLE ONLY s.t\n  ADD COLUMN c int;");
+        assertEquals(1, only.size());
+        assertTrue(only.getFirst().message().contains("on s.t "), only.getFirst().message());
+        assertEquals(1, only.getFirst().line());
+        assertEquals(1, only.getFirst().column());
+
+        List<Rule.Violation> both = check("SELECT 1;\nALTER TABLE IF EXISTS ONLY app.t\n  ADD COLUMN c int;");
+        assertEquals(1, both.size());
+        Rule.Violation violation = both.getFirst();
+        assertTrue(violation.message().contains("on app.t "), violation.message());
+        assertEquals(2, violation.line());
+        assertEquals(1, violation.column());
+    }
+
+    /**
      * A schema-qualified and a quoted table name are described by their
      * normalized parts.
      */
@@ -124,16 +148,48 @@ class BlockRawAlterTableRuleTest {
     }
 
     /**
-     * A routine body that itself runs {@code ALTER TABLE} is the wrapper's
-     * implementation, not a caller's raw statement, so it is exempt.
+     * A dollar-quoted routine body is opaque, so an {@code ALTER TABLE} inside
+     * the body is not a caller's raw statement and is not reported.
      */
     @Test
-    void ignoresRoutineBodies() {
+    void ignoresAlterTableInsideAdollarQuotedRoutineBody() {
         List<Rule.Violation> forward = new BlockRawAlterTableRule().check(context(RuleTestSupport.unit(
                 SqlSource.Kind.ROUTINE_BODY,
                 "CREATE FUNCTION foo() RETURNS void AS $$ BEGIN ALTER TABLE t ADD COLUMN c int; END; $$ LANGUAGE plpgsql;")));
 
         assertTrue(forward.isEmpty());
+    }
+
+    /**
+     * A top-level {@code ALTER TABLE} beside a routine declaration in a
+     * {@code createProcedure} file is not part of the routine body and is
+     * reported with its own line.
+     */
+    @Test
+    void reportsTopLevelAlterTableInARoutineFile() {
+        List<Rule.Violation> violations = new BlockRawAlterTableRule().check(context(RuleTestSupport.unit(
+                SqlSource.Kind.ROUTINE_BODY,
+                "CREATE OR REPLACE FUNCTION app.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"
+                        + "ALTER TABLE app.orders ADD COLUMN note text;\n"
+                        + "COMMENT ON FUNCTION app.f IS 'f';")));
+
+        assertEquals(1, violations.size(), violations.toString());
+        assertEquals(2, violations.getFirst().line());
+        assertTrue(violations.getFirst().message().contains("on app.orders"));
+    }
+
+    /**
+     * An {@code ALTER TABLE} inside an anonymous {@code DO} block is re-lexed
+     * and reported, rather than hidden inside one opaque dollar string.
+     */
+    @Test
+    void reportsAlterTableInsideADoBlock() {
+        List<Rule.Violation> violations = check(
+                "DO $$ BEGIN ALTER TABLE dml_utils_data.migration_run ADD COLUMN note text; END $$;");
+
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().message().contains("on dml_utils_data.migration_run"));
+        assertEquals(1, violations.getFirst().line());
     }
 
     /**

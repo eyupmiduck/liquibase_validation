@@ -18,9 +18,13 @@ import java.util.Set;
  * not end a statement. This is stricter than Liquibase's textual splitter and
  * matches the practical case of a single statement per changeset.
  *
- * <p>Defaults follow Liquibase: {@code splitStatements} is on and the
- * {@code endDelimiter} is {@code ;}. Comments and directives are removed from
- * the returned text by default so a rule cannot match a keyword that only
+ * <p>Defaults follow Liquibase: {@code splitStatements} is on and the absent
+ * {@code endDelimiter} splits on {@code ;} and on a line containing only
+ * {@code GO} or {@code /}, while suppressing delimiters between
+ * {@code BEGIN} and {@code END} (for a SQL-standard {@code BEGIN ATOMIC}
+ * body). An explicit delimiter replaces that default; explicit {@code ;} does
+ * not split on {@code GO} or {@code /}. Comments and directives are removed
+ * from the returned text by default so a rule cannot match a keyword that only
  * appears in a comment.
  *
  * <p>Delimiter handling:
@@ -73,7 +77,7 @@ public final class SqlStatementSplitter {
      * @return the statements, in input order, without empty fragments
      */
     public static List<SqlStatement> split(String sql) {
-        return split(sql, true, DEFAULT_END_DELIMITER, true);
+        return split(sql, true, null, true);
     }
 
     /**
@@ -82,8 +86,10 @@ public final class SqlStatementSplitter {
      * @param sql             the SQL to split
      * @param splitStatements whether to split on the delimiter; when false the
      *                        whole input is one statement
-     * @param endDelimiter    the delimiter, or {@code null} for {@code ;}; an
-     *                        empty string disables splitting
+     * @param endDelimiter    the delimiter, or {@code null} for Liquibase's
+     *                        implicit default ({@code ;} plus line-only
+     *                        {@code GO}/{@code /} and {@code BEGIN ... END}
+     *                        suppression); an empty string disables splitting
      * @param stripComments   whether comments and directives inside the statement
      *                        (between its first and last non-trivia tokens) are
      *                        removed from the statement text
@@ -102,8 +108,10 @@ public final class SqlStatementSplitter {
      * @param tokens          the tokens of {@code sql}, in order
      * @param splitStatements whether to split on the delimiter; when false the
      *                        whole input is one statement
-     * @param endDelimiter    the delimiter, or {@code null} for {@code ;}; an
-     *                        empty string disables splitting
+     * @param endDelimiter    the delimiter, or {@code null} for Liquibase's
+     *                        implicit default ({@code ;} plus line-only
+     *                        {@code GO}/{@code /} and {@code BEGIN ... END}
+     *                        suppression); an empty string disables splitting
      * @param stripComments   whether comments and directives inside the statement
      *                        (between its first and last non-trivia tokens) are
      *                        removed from the statement text
@@ -111,7 +119,34 @@ public final class SqlStatementSplitter {
      */
     public static List<SqlStatement> split(String sql, List<Token> tokens, boolean splitStatements,
                                            String endDelimiter, boolean stripComments) {
-        String delimiter = endDelimiter == null ? DEFAULT_END_DELIMITER : endDelimiter.strip();
+        return splitWithTokens(sql, tokens, splitStatements, endDelimiter, stripComments).statements();
+    }
+
+    /**
+     * Splits {@code sql} and returns both the statements and a token list that
+     * matches the splitting strategy. For the ordinary token path the supplied
+     * tokens are returned unchanged; for a dollar-quote delimiter each
+     * delimiter-bounded segment is re-lexed separately, so the lexer does not
+     * pair a delimiter line with a later delimiter line and hide the statements
+     * between them inside one phantom dollar-quoted string.
+     *
+     * @param sql             the SQL the tokens were lexed from
+     * @param tokens          the tokens of {@code sql}, in order
+     * @param splitStatements whether to split on the delimiter; when false the
+     *                        whole input is one statement
+     * @param endDelimiter    the delimiter, or {@code null} for Liquibase's
+     *                        implicit default ({@code ;} plus line-only
+     *                        {@code GO}/{@code /} and {@code BEGIN ... END}
+     *                        suppression); an empty string disables splitting
+     * @param stripComments   whether comments and directives inside the statement
+     *                        (between its first and last non-trivia tokens) are
+     *                        removed from the statement text
+     * @return the statements and matching tokens
+     */
+    public static SplitResult splitWithTokens(String sql, List<Token> tokens, boolean splitStatements,
+                                              String endDelimiter, boolean stripComments) {
+        boolean implicitDefault = endDelimiter == null;
+        String delimiter = implicitDefault ? DEFAULT_END_DELIMITER : endDelimiter.strip();
         if (splitStatements) {
             validateDelimiter(delimiter);
         }
@@ -121,9 +156,48 @@ public final class SqlStatementSplitter {
         List<SqlStatement> statements = new ArrayList<>();
         int start = -1;
         int lastEnd = -1;
+        int beginDepth = 0;
+        boolean suppressBeginEnd = splitStatements && implicitDefault;
+        List<String> constructs = new ArrayList<>();
+        int skipCaseIndex = -1;
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
-            if (splitStatements && isDelimiter(tokens, index, delimiter)) {
+            if (suppressBeginEnd && token.type() == TokenType.WORD) {
+                if (index == skipCaseIndex) {
+                    skipCaseIndex = -1;
+                } else if (token.matchesKeyword("BEGIN")
+                        && !isBeginException(nextNonTrivia(tokens, index))) {
+                    constructs.add("BEGIN");
+                    beginDepth++;
+                } else if (token.matchesKeyword("CASE") && beginDepth > 0) {
+                    constructs.add("CASE");
+                } else if (token.matchesKeyword("END")
+                        && !isEndException(nextNonTrivia(tokens, index))) {
+                    int nextIndex = nextNonTriviaIndex(tokens, index);
+                    Token next = nextIndex >= 0 ? tokens.get(nextIndex) : null;
+                    if (next != null && next.type() == TokenType.WORD
+                            && (next.matchesKeyword("IF") || next.matchesKeyword("LOOP")
+                            || next.matchesKeyword("WHILE") || next.matchesKeyword("FOR"))) {
+                        // END IF/LOOP/WHILE/FOR closes a compound construct that
+                        // is not a BEGIN block.
+                    } else if (next != null && next.matchesKeyword("CASE")) {
+                        if (!constructs.isEmpty() && "CASE".equals(constructs.getLast())) {
+                            constructs.removeLast();
+                        }
+                        skipCaseIndex = nextIndex;
+                    } else if (!constructs.isEmpty()) {
+                        String popped = constructs.removeLast();
+                        if ("BEGIN".equals(popped)) {
+                            beginDepth--;
+                        }
+                    }
+                }
+            }
+            boolean delimiterToken = splitStatements && beginDepth == 0
+                    && (implicitDefault
+                    ? isImplicitDefaultDelimiter(tokens, index)
+                    : isDelimiter(tokens, index, delimiter));
+            if (delimiterToken) {
                 addIfNotEmpty(statements, sql, tokens, start, lastEnd, stripComments);
                 start = -1;
                 lastEnd = -1;
@@ -138,7 +212,57 @@ public final class SqlStatementSplitter {
             lastEnd = token.endOffset();
         }
         addIfNotEmpty(statements, sql, tokens, start, lastEnd, stripComments);
-        return List.copyOf(statements);
+        return new SplitResult(statements, tokens);
+    }
+
+    private static Token nextNonTrivia(List<Token> tokens, int index) {
+        int next = nextNonTriviaIndex(tokens, index);
+        return next < 0 ? null : tokens.get(next);
+    }
+
+    private static int nextNonTriviaIndex(List<Token> tokens, int index) {
+        for (int i = index + 1; i < tokens.size(); i++) {
+            if (!tokens.get(i).isTrivia()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isBeginException(Token next) {
+        if (next == null || next.type() != TokenType.WORD) {
+            return true;
+        }
+        return next.matchesKeyword("TRANSACTION")
+                || next.matchesKeyword("TRANS")
+                || next.matchesKeyword("TRAN")
+                || next.matchesKeyword("DIALOG")
+                || next.matchesKeyword("CONVERSATION")
+                || next.matchesKeyword("DISTRIBUTED")
+                || next.matchesKeyword("WORK")
+                || next.matchesKeyword("ISOLATION")
+                || next.matchesKeyword("READ")
+                || next.matchesKeyword("DEFERRABLE")
+                || next.matchesKeyword("NOT");
+    }
+
+    private static boolean isEndException(Token next) {
+        return next != null && (next.matchesKeyword("TRANSACTION")
+                || next.matchesKeyword("TRANS")
+                || next.matchesKeyword("TRAN"));
+    }
+
+    private static boolean isImplicitDefaultDelimiter(List<Token> tokens, int index) {
+        Token token = tokens.get(index);
+        if (token.type() == TokenType.PUNCTUATION && token.text().equals(";")) {
+            return true;
+        }
+        if ((token.matchesKeyword("GO")
+                || (token.type() == TokenType.OPERATOR && token.text().equals("/")))
+                && isAloneOnLine(tokens, index)) {
+            return true;
+        }
+        return false;
     }
 
     private static boolean isDollarQuoteDelimiter(String delimiter) {
@@ -170,16 +294,19 @@ public final class SqlStatementSplitter {
         }
     }
 
-    private static List<SqlStatement> splitOnDelimiterLines(String sql, List<Token> tokens, String delimiter,
-                                                            boolean stripComments) {
+    private static SplitResult splitOnDelimiterLines(String sql, List<Token> tokens, String delimiter,
+                                                     boolean stripComments) {
         Set<Integer> opaqueLines = opaqueInteriorLines(tokens);
         List<SqlStatement> statements = new ArrayList<>();
+        List<Token> rebuiltTokens = new ArrayList<>();
         int statementStart = -1;
         int statementEnd = -1;
         int statementLine = -1;
         int statementColumn = -1;
         int lineStart = 0;
         int lineNumber = 1;
+        int segmentStart = 0;
+        int segmentLine = 1;
         while (lineStart <= sql.length()) {
             int lineEnd = endOfLine(sql, lineStart);
             int first = firstNonWhitespace(sql, lineStart, lineEnd);
@@ -188,12 +315,23 @@ public final class SqlStatementSplitter {
                     && !opaqueLines.contains(lineNumber)
                     && sql.substring(first, last + 1).equalsIgnoreCase(delimiter);
             if (delimiterLine) {
+                addSegmentTokens(rebuiltTokens, sql, segmentStart, lineStart, segmentLine);
                 addLineStatement(statements, sql, statementStart, statementEnd,
                         statementLine, statementColumn, stripComments);
                 statementStart = -1;
                 statementEnd = -1;
                 statementLine = -1;
                 statementColumn = -1;
+                if (lineEnd >= sql.length()) {
+                    segmentStart = sql.length();
+                    segmentLine = lineNumber + 1;
+                    break;
+                }
+                lineStart = nextLineStart(sql, lineEnd);
+                lineNumber++;
+                segmentStart = lineStart;
+                segmentLine = lineNumber;
+                continue;
             } else if (first >= 0) {
                 if (statementStart < 0) {
                     statementStart = first;
@@ -208,9 +346,18 @@ public final class SqlStatementSplitter {
             lineStart = nextLineStart(sql, lineEnd);
             lineNumber++;
         }
+        addSegmentTokens(rebuiltTokens, sql, segmentStart, sql.length(), segmentLine);
         addLineStatement(statements, sql, statementStart, statementEnd,
                 statementLine, statementColumn, stripComments);
-        return List.copyOf(statements);
+        return new SplitResult(statements, rebuiltTokens);
+    }
+
+    private static void addSegmentTokens(List<Token> target, String sql, int start, int end,
+                                         int line) {
+        if (start >= end) {
+            return;
+        }
+        target.addAll(SqlLexer.tokenize(sql.substring(start, end), start, line, 1));
     }
 
     /**
@@ -413,5 +560,23 @@ public final class SqlStatementSplitter {
     private static boolean isComment(Token token) {
         return token.type() == TokenType.LINE_COMMENT || token.type() == TokenType.BLOCK_COMMENT
                 || token.type() == TokenType.DIRECTIVE;
+    }
+
+    /**
+     * The result of {@link #splitWithTokens}: the statements and the token list
+     * that matches how they were split.
+     *
+     * @param statements the statements, in input order
+     * @param tokens     the tokens, in input order
+     */
+    public record SplitResult(List<SqlStatement> statements, List<Token> tokens) {
+
+        /**
+         * Validates and copies the result collections.
+         */
+        public SplitResult {
+            statements = List.copyOf(statements);
+            tokens = List.copyOf(tokens);
+        }
     }
 }

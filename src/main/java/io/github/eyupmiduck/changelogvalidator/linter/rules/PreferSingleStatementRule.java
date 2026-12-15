@@ -10,6 +10,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenCl
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Advises a {@code runInTransaction="false"} changeset to contain a single
@@ -35,23 +36,36 @@ public final class PreferSingleStatementRule implements Rule {
     public static final String ID = "changeset-prefer-single-statement";
 
     private final Integer pgVersion;
+    private final Set<String> committingProcedures;
 
     /**
-     * Creates the rule with an unknown PostgreSQL version, so version-gated
-     * statements are not classified.
+     * Creates the rule with an unknown PostgreSQL version and no configured
+     * committing procedures.
      */
     public PreferSingleStatementRule() {
-        this(null);
+        this(null, Set.of());
     }
 
     /**
-     * Creates the rule.
+     * Creates the rule with no configured committing procedures.
      *
      * @param pgVersion the PostgreSQL major version for version-gated statements,
      *                  or null when unknown
      */
     public PreferSingleStatementRule(Integer pgVersion) {
+        this(pgVersion, Set.of());
+    }
+
+    /**
+     * Creates the rule.
+     *
+     * @param pgVersion            the PostgreSQL major version for version-gated
+     *                             statements, or null when unknown
+     * @param committingProcedures glob patterns for committing {@code CALL}s
+     */
+    public PreferSingleStatementRule(Integer pgVersion, Set<String> committingProcedures) {
         this.pgVersion = pgVersion;
+        this.committingProcedures = Set.copyOf(committingProcedures);
     }
 
     @Override
@@ -86,8 +100,10 @@ public final class PreferSingleStatementRule implements Rule {
         if (statementCount <= 1) {
             return;
         }
+        TransactionForbiddenClassifier.State state = new TransactionForbiddenClassifier.State();
         for (SqlUnit unit : applicable) {
-            if (!TransactionForbiddenClassifier.classify(unit.tokens(), unit.commands(), pgVersion).isEmpty()) {
+            if (!TransactionForbiddenClassifier.classify(unit.tokens(), unit.commands(), pgVersion,
+                    committingProcedures, state).isEmpty()) {
                 // The single-statement error rule covers a transaction-forbidden
                 // statement; do not also warn about it here.
                 return;

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -150,6 +151,109 @@ class ChangelogModelTest {
     }
 
     /**
+     * An include nested inside {@code <modifyChangeSets runWith="jdbc">} is
+     * followed and its changesets are linted; a native runWith or unsupported
+     * modifier is rejected instead of silently ignored.
+     */
+    @Test
+    void followsIncludesInsideModifyChangeSets() throws IOException {
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <modifyChangeSets runWith="jdbc">
+                    <include file="a.xml" relativeToChangelogFile="true"/>
+                </modifyChangeSets>
+                """));
+        write("a.xml", ChangelogTestSupport.changelog("""
+                <changeSet id="001-raw" author="a" dbms="postgresql">
+                    <sql>ALTER TABLE app.orders ADD COLUMN note text;</sql>
+                    <rollback/>
+                </changeSet>
+                """));
+
+        List<ChangeSet> changesets = ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml"));
+        assertEquals(List.of("001-raw"), changesets.stream().map(ChangeSet::id).toList());
+
+        List<io.github.eyupmiduck.changelogvalidator.linter.Finding> findings =
+                io.github.eyupmiduck.changelogvalidator.linter.Linter.withRules(List.of(
+                                new io.github.eyupmiduck.changelogvalidator.linter.rules.BlockRawAlterTableRule()))
+                        .lint(changesets);
+        assertEquals(1, findings.size(), findings.toString());
+
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <modifyChangeSets runWith="sqlplus">
+                    <include file="a.xml" relativeToChangelogFile="true"/>
+                </modifyChangeSets>
+                """));
+        IOException runWith = assertThrows(IOException.class, () -> ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+        assertTrue(runWith.getMessage().contains("runWith:sqlplus"), runWith.getMessage());
+
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <modifyChangeSets stripComments="true">
+                    <include file="a.xml" relativeToChangelogFile="true"/>
+                </modifyChangeSets>
+                """));
+        IOException strip = assertThrows(IOException.class, () -> ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+        assertTrue(strip.getMessage().contains("stripComments"), strip.getMessage());
+    }
+
+    /**
+     * A sqlFile or createProcedure file accepts UTF-8 encoding and rejects a
+     * non-UTF-8 encoding instead of silently decoding it as UTF-8.
+     */
+    @Test
+    void validatesSqlFileEncoding() throws IOException {
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <include file="enc.xml" relativeToChangelogFile="true"/>
+                """));
+        write("enc.xml", ChangelogTestSupport.changelog("""
+                <changeSet id="001-utf8" author="a">
+                    <sqlFile path="sql_changes/001.sql" relativeToChangelogFile="true" encoding="UTF-8"/>
+                </changeSet>
+                """));
+        write("sql_changes/001.sql", "SELECT 1;");
+        assertEquals(1, ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")).size());
+
+        write("enc.xml", ChangelogTestSupport.changelog("""
+                <changeSet id="001-latin1" author="a">
+                    <sqlFile path="sql_changes/001.sql" relativeToChangelogFile="true" encoding="ISO-8859-1"/>
+                </changeSet>
+                """));
+        IOException failure = assertThrows(IOException.class, () -> ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+        assertTrue(failure.getMessage().contains("encoding"), failure.getMessage());
+    }
+
+    /**
+     * A doubling chain of includes hits the global visit budget and fails fast
+     * with the include chain instead of hanging or exhausting memory.
+     */
+    @Test
+    void rejectsADoublingIncludeChainWithABudgetError() throws IOException {
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <include file="l1.xml" relativeToChangelogFile="true"/>
+                """));
+        for (int i = 1; i < 40; i++) {
+            int next = i + 1;
+            write("l" + i + ".xml", ChangelogTestSupport.changelog(
+                    "<include file=\"l" + next + ".xml\" relativeToChangelogFile=\"true\"/>"
+                            + "<include file=\"l" + next + ".xml\" relativeToChangelogFile=\"true\"/>"));
+        }
+        write("l40.xml", ChangelogTestSupport.changelog("""
+                <changeSet id="leaf" author="a"><sql>SELECT 1;</sql></changeSet>
+                """));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            IOException failure = assertThrows(IOException.class, () -> ChangelogModel.changesets(
+                    changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+            assertTrue(failure.getMessage().contains("budget exceeded"), failure.getMessage());
+            assertTrue(failure.getMessage().contains("include chain"), failure.getMessage());
+        });
+    }
+
+    /**
      * A real include cycle is rejected instead of silently truncating the graph.
      */
     @Test
@@ -250,10 +354,37 @@ class ChangelogModelTest {
 
         SqlSource inline = defaults.sqlSources().get(0);
         assertTrue(inline.splitStatements());
-        assertEquals(";", inline.endDelimiter());
+        assertNull(inline.endDelimiter());
         assertFalse(inline.stripComments());
         assertFalse(defaults.rollbackDefined());
         assertTrue(defaults.rollbackSources().isEmpty());
+    }
+
+    /**
+     * A {@code <comment>} child of {@code <sql>} or {@code <rollback>} is not
+     * concatenated into the SQL text, so it cannot hide or corrupt the statement.
+     */
+    @Test
+    void excludesCommentChildrenFromSqlText() throws IOException {
+        Path dir = Files.createDirectories(changelogRoot.resolve("commented"));
+        Path master = dir.resolve("master.xml");
+        Files.writeString(master, ChangelogTestSupport.changelog("""
+                <changeSet id="001-commented" author="a" dbms="postgresql">
+                    <sql><comment>Build the index online</comment>
+                        CREATE INDEX CONCURRENTLY i ON t (c);</sql>
+                    <rollback><comment>Don't block writes</comment>
+                        DROP INDEX CONCURRENTLY i;</rollback>
+                </changeSet>
+                """));
+
+        ChangeSet changeSet = ChangelogTestSupport.byId(ChangelogModel.changesets(dir, master), "001-commented");
+
+        String forward = changeSet.sqlSources().getFirst().text();
+        String rollback = changeSet.rollbackSources().getFirst().text();
+        assertFalse(forward.contains("Build the index online"), forward);
+        assertTrue(forward.stripLeading().startsWith("CREATE INDEX CONCURRENTLY"), forward);
+        assertFalse(rollback.contains("Don't block writes"), rollback);
+        assertTrue(rollback.stripLeading().startsWith("DROP INDEX CONCURRENTLY"), rollback);
     }
 
     /**
@@ -375,6 +506,31 @@ class ChangelogModelTest {
 
         assertEquals(List.of("001-first", "002-second", "003-third"),
                 changesets.stream().map(ChangeSet::id).toList());
+    }
+
+    /**
+     * A file starting with the spaced Liquibase marker is parsed as formatted
+     * SQL under {@code <includeAll>}, with its spaced changeset directives.
+     */
+    @Test
+    void includesSpacedFormattedSqlThroughIncludeAll() throws IOException {
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <includeAll path="included/" relativeToChangelogFile="true"/>
+                """));
+        write("included/changelog.sql", """
+                -- liquibase formatted sql
+                -- changeset alice:001-create
+                CREATE TABLE t (id int);
+                -- changeset alice:002-index
+                CREATE INDEX idx ON t (id);
+                """);
+
+        List<ChangeSet> changesets = ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml"));
+
+        assertEquals(List.of("001-create", "002-index"),
+                changesets.stream().map(ChangeSet::id).toList());
+        assertEquals(SqlSource.Kind.INLINE_SQL, changesets.getFirst().sqlSources().getFirst().kind());
     }
 
     /**
@@ -657,14 +813,33 @@ class ChangelogModelTest {
     void rejectsMissingComponents() {
         assertThrows(NullPointerException.class,
                 () -> new SqlSource(null, null, "x", true, ";", false, null));
-        assertThrows(NullPointerException.class,
-                () -> new SqlSource(SqlSource.Kind.INLINE_SQL, null, "x", true, null, false, null));
+        assertNull(new SqlSource(SqlSource.Kind.INLINE_SQL, null, "x", true, null, false, null).endDelimiter());
         assertThrows(NullPointerException.class,
                 () -> new ChangeSet(null, "a", master, true, false, null, null, null, List.of(), false, List.of()));
         assertThrows(NullPointerException.class,
                 () -> new ChangeSet("id", null, master, true, false, null, null, null, List.of(), false, List.of()));
         assertThrows(NullPointerException.class,
                 () -> new ChangeSet("id", "a", null, true, false, null, null, null, List.of(), false, List.of()));
+    }
+
+    /**
+     * Predefined XML entities in inline SQL are expanded into the SQL text
+     * rather than dropped by the direct-text reader.
+     */
+    @Test
+    void expandsPredefinedXmlEntitiesInInlineSql() throws IOException {
+        Path dir = Files.createDirectories(changelogRoot.resolve("entities-root"));
+        Path entityMaster = dir.resolve("master.xml");
+        Files.writeString(entityMaster, ChangelogTestSupport.changelog("""
+                <changeSet id="001-entities" author="a">
+                    <sql>SELECT 1 WHERE 1 &lt; 2 AND 'a' = 'b&amp;c' AND 3 &gt; 2 AND 4 &quot;x&quot; AND 5 &apos;y&apos;;</sql>
+                </changeSet>
+                """));
+
+        ChangeSet changeSet = ChangelogModel.changesets(dir, entityMaster).getFirst();
+
+        assertEquals("SELECT 1 WHERE 1 < 2 AND 'a' = 'b&c' AND 3 > 2 AND 4 \"x\" AND 5 'y';",
+                changeSet.sqlSources().getFirst().text());
     }
 
     private void write(String relativePath, String content) throws IOException {

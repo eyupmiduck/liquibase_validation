@@ -90,8 +90,8 @@ class RequireConcurrentIndexCreationRuleTest {
                 .check(RuleTestSupport.context("CREATE TABLE t (c int); CREATE INDEX idx ON t (c);")).isEmpty());
         assertTrue(new RequireConcurrentIndexCreationRule()
                 .check(RuleTestSupport.context("CREATE TABLE public.t (c int); CREATE INDEX idx ON public.t (c);")).isEmpty());
-        assertTrue(new RequireConcurrentIndexCreationRule()
-                .check(RuleTestSupport.context("CREATE UNLOGGED TABLE IF NOT EXISTS t (c int); CREATE INDEX idx ON t (c);")).isEmpty());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("CREATE UNLOGGED TABLE IF NOT EXISTS t (c int); CREATE INDEX idx ON t (c);")).size());
         // A qualified CREATE TABLE and an unqualified index (and the reverse) name
         // the same table, so the fresh-schema exemption applies.
         assertTrue(new RequireConcurrentIndexCreationRule()
@@ -101,6 +101,73 @@ class RequireConcurrentIndexCreationRuleTest {
 
         assertEquals(1, new RequireConcurrentIndexCreationRule()
                 .check(RuleTestSupport.context("CREATE TABLE other (c int); CREATE INDEX idx ON t (c);")).size());
+    }
+
+    /**
+     * ADD UNIQUE and ADD PRIMARY KEY build an index unless USING INDEX is given,
+     * and IF NOT EXISTS does not make the table fresh.
+     */
+    @Test
+    void reportsAddUniqueAndPrimaryKeyIndexBuilds() {
+        List<Rule.Violation> unique = new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD UNIQUE (c);"));
+        assertEquals(1, unique.size());
+        assertEquals("ALTER TABLE ... ADD UNIQUE", unique.getFirst().statement());
+        assertTrue(unique.getFirst().message().contains("t"), unique.getFirst().message());
+
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD CONSTRAINT uq UNIQUE (c);")).size());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD PRIMARY KEY (c);")).size());
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD CONSTRAINT pk PRIMARY KEY USING INDEX idx;"))
+                .isEmpty());
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD COLUMN c int;")).isEmpty());
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("CREATE TABLE t (c int); ALTER TABLE t ADD UNIQUE (c);")).isEmpty());
+        assertEquals(2, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD UNIQUE (c), ADD PRIMARY KEY (d);")).size());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("CREATE TABLE IF NOT EXISTS t (c int);"
+                        + " ALTER TABLE t ADD UNIQUE (c);")).size());
+    }
+
+    /**
+     * Column-level UNIQUE and PRIMARY KEY constraints on ADD COLUMN build a
+     * blocking index just like table-level constraints.
+     */
+    @Test
+    void reportsColumnConstraintUniqueAndPrimaryKey() {
+        List<Rule.Violation> unique = new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD COLUMN c int UNIQUE;"));
+        assertEquals(1, unique.size());
+        assertEquals("ALTER TABLE ... ADD UNIQUE", unique.getFirst().statement());
+
+        List<Rule.Violation> primary = new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("ALTER TABLE t ADD COLUMN c int PRIMARY KEY;"));
+        assertEquals(1, primary.size());
+        assertEquals("ALTER TABLE ... ADD PRIMARY KEY", primary.getFirst().statement());
+    }
+
+    /**
+     * USING INDEX only avoids the blocking build when it names a pre-built
+     * index; USING INDEX TABLESPACE builds a new one.
+     */
+    @Test
+    void acceptsUsingIndexOnlyWhenItNamesAnIndex() {
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context(
+                        "ALTER TABLE t ADD CONSTRAINT uq UNIQUE (c) USING INDEX idx;"))
+                .isEmpty());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context(
+                        "ALTER TABLE t ADD CONSTRAINT uq UNIQUE (c) USING INDEX TABLESPACE fast;"))
+                .size());
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context(
+                        "ALTER TABLE t ADD CONSTRAINT pk PRIMARY KEY (c) USING INDEX TABLESPACE fast;"))
+                .size());
     }
 
     /**
@@ -114,6 +181,19 @@ class RequireConcurrentIndexCreationRuleTest {
 
         assertEquals(1, new RequireConcurrentIndexCreationRule()
                 .check(RuleTestSupport.context("CREATE TABLE T (c int); CREATE INDEX idx ON \"T\" (c);")).size());
+    }
+
+    /**
+     * A plain {@code CREATE INDEX} inside an anonymous {@code DO} block is
+     * reported, while the concurrent form is accepted.
+     */
+    @Test
+    void reportsIndexesInsideDoBlocks() {
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("DO $$ BEGIN CREATE INDEX idx ON t (c); END $$;")).size());
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("DO $$ BEGIN CREATE INDEX CONCURRENTLY idx ON t (c); END $$;"))
+                .isEmpty());
     }
 
     /**

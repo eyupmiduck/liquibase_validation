@@ -23,6 +23,10 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Reproducible archives: maven-jar-plugin uses this timestamp for
+             entry times instead of the build clock. Override it on the command
+             line (for example with the commit timestamp) when desired. -->
+        <project.build.outputTimestamp>2026-12-13T00:00:00Z</project.build.outputTimestamp>
         <maven.compiler.release>25</maven.compiler.release>
         <junit.version>6.1.3</junit.version>
         <jacoco.version>0.8.16</jacoco.version>
@@ -38,6 +42,27 @@
         <jooq.version>3.21.10</jooq.version>
         <liquibase.version>5.0.4</liquibase.version>
         <jakarta-xml-bind.version>4.0.5</jakarta-xml-bind.version>
+        <japicmp.version>0.28.0</japicmp.version>
+        <!-- Published release the API compatibility gate compares against.
+             Bump this when a new release is published (after its tag), and keep
+             the dependency versions above in step with the consumer notes in
+             CONTRIBUTING.md. -->
+        <japicmp.baseline.version>1.15.2</japicmp.baseline.version>
+        <!-- Major releases may intentionally break the API; set this to false
+             (or pass -Djapicmp.breakOnIncompatible=false) only for a documented
+             major bump, after recording the break in CONTRIBUTING.md. Accepted
+             individual changes belong in the plugin's excludes list. -->
+        <japicmp.breakOnIncompatible>true</japicmp.breakOnIncompatible>
+        <pitest.version>1.31.0</pitest.version>
+        <pitest.junit5.version>1.2.3</pitest.junit5.version>
+        <!-- Harness coverage floor measured over the classes shipped in the
+             `tests` classifier jar (test classes excluded). -->
+        <harness.coverage.line.min>0.80</harness.coverage.line.min>
+        <harness.coverage.branch.min>0.70</harness.coverage.branch.min>
+        <!-- Skipping tests also disables JaCoCo and the harness coverage gate;
+             an explicit -Djacoco.skip=true disables them independently. -->
+        <skipTests>false</skipTests>
+        <jacoco.skip>${skipTests}</jacoco.skip>
     </properties>
 
     <dependencyManagement>
@@ -94,6 +119,13 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Runs contract subclasses on deliberately failing fixtures from a
+             test, so each contract proves it can fail rather than only pass. -->
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-testkit</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Validates the SARIF reporter's output against the SARIF 2.1.0 schema,
@@ -176,6 +208,22 @@
             <version>${postgresql.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- JaCoCo reader APIs for the verify-phase harness coverage gate; the
+             shared test-support classes live in test-classes, so the standard
+             jacoco:report execution (which reads target/classes) cannot see them.
+             Test scope only, not packaged. -->
+        <dependency>
+            <groupId>org.jacoco</groupId>
+            <artifactId>org.jacoco.core</artifactId>
+            <version>${jacoco.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jacoco</groupId>
+            <artifactId>org.jacoco.report</artifactId>
+            <version>${jacoco.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <!-- Published to GitHub Packages on push to main. The repository id
@@ -233,6 +281,31 @@
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
                     <version>${jacoco.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>com.github.siom79.japicmp</groupId>
+                    <artifactId>japicmp-maven-plugin</artifactId>
+                    <version>${japicmp.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <version>3.11.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-help-plugin</artifactId>
+                    <version>3.5.2</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.cyclonedx</groupId>
+                    <artifactId>cyclonedx-maven-plugin</artifactId>
+                    <version>2.9.3</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>exec-maven-plugin</artifactId>
+                    <version>3.8.0</version>
                 </plugin>
             </plugins>
         </pluginManagement>
@@ -301,7 +374,80 @@
                                         </limit>
                                     </limits>
                                 </rule>
+                                <!-- Per-package branch floors so a weak package
+                                     cannot hide behind the bundle average. The
+                                     current baseline is lexer ~0.90, sql
+                                     ~0.85, rules ~0.76; keep modest headroom. -->
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>io/github/eyupmiduck/changelogvalidator/linter/lexer</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.85</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>io/github/eyupmiduck/changelogvalidator/linter/sql</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.80</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>io/github/eyupmiduck/changelogvalidator/linter/rules</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.70</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
                             </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- The harness classes live in target/test-classes and ship in the
+                 `tests` classifier, so the main JaCoCo bundle does not measure
+                 them. This gate reads the same jacoco.exec and enforces a line
+                 and branch floor on the classes actually shipped in that jar. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>harness-coverage-gate</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${jacoco.skip}</skip>
+                            <mainClass>io.github.eyupmiduck.changelogvalidator.build.HarnessCoverageGate</mainClass>
+                            <classpathScope>test</classpathScope>
+                            <arguments>
+                                <argument>${project.build.directory}/jacoco.exec</argument>
+                                <argument>
+                                    ${project.build.testOutputDirectory}/io/github/eyupmiduck/changelogvalidator/testing
+                                </argument>
+                                <argument>${harness.coverage.line.min}</argument>
+                                <argument>${harness.coverage.branch.min}</argument>
+                            </arguments>
                         </configuration>
                     </execution>
                 </executions>
@@ -346,6 +492,119 @@
                                 <exclude>**/*TestCase.class</exclude>
                                 <exclude>**/*TestCase$*.class</exclude>
                             </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- Resolve the published baseline jars before the API gate runs.
+                 Copying explicitly to a target file avoids Maven resolving the
+                 opposite side of the comparison to this project's reactor
+                 artifact when project.version still equals the baseline. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>resolve-api-baseline</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>${project.groupId}</groupId>
+                                    <artifactId>${project.artifactId}</artifactId>
+                                    <version>${japicmp.baseline.version}</version>
+                                    <type>jar</type>
+                                    <outputDirectory>${project.build.directory}/api-baseline</outputDirectory>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>${project.groupId}</groupId>
+                                    <artifactId>${project.artifactId}</artifactId>
+                                    <version>${japicmp.baseline.version}</version>
+                                    <type>jar</type>
+                                    <classifier>tests</classifier>
+                                    <outputDirectory>${project.build.directory}/api-baseline</outputDirectory>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- API compatibility gate for both published jars: the library
+                 and the shared test support (`tests` classifier). Consumers
+                 subclass the contracts and override protected hooks, so
+                 binary and source incompatibilities (at public or protected
+                 visibility) fail `verify` unless explicitly accepted in the
+                 documented excludes list or a major version bump. -->
+            <plugin>
+                <groupId>com.github.siom79.japicmp</groupId>
+                <artifactId>japicmp-maven-plugin</artifactId>
+                <configuration>
+                    <parameter>
+                        <onlyModified>true</onlyModified>
+                        <accessModifier>protected</accessModifier>
+                        <breakBuildOnModifications>false</breakBuildOnModifications>
+                        <breakBuildOnBinaryIncompatibleModifications>${japicmp.breakOnIncompatible}
+                        </breakBuildOnBinaryIncompatibleModifications>
+                        <breakBuildOnSourceIncompatibleModifications>${japicmp.breakOnIncompatible}
+                        </breakBuildOnSourceIncompatibleModifications>
+                        <breakBuildBasedOnSemanticVersioning>false</breakBuildBasedOnSemanticVersioning>
+                        <ignoreMissingClasses>true</ignoreMissingClasses>
+                        <skipHtmlReport>true</skipHtmlReport>
+                        <skipXmlReport>false</skipXmlReport>
+                        <skipMarkdownReport>true</skipMarkdownReport>
+                        <!-- Accepted incompatible changes, documented in
+                             CONTRIBUTING.md with a reason and removal plan.
+                             Patterns are japicmp class/method selectors, e.g.
+                             io.github.eyupmiduck.changelogvalidator.Foo#bar(). -->
+                        <excludes/>
+                    </parameter>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>api-compatibility-main</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>cmp</goal>
+                        </goals>
+                        <configuration>
+                            <oldVersion>
+                                <file>
+                                    <path>
+                                        ${project.build.directory}/api-baseline/${project.artifactId}-${japicmp.baseline.version}.jar
+                                    </path>
+                                </file>
+                            </oldVersion>
+                            <newVersion>
+                                <file>
+                                    <path>${project.build.directory}/${project.build.finalName}.jar</path>
+                                </file>
+                            </newVersion>
+                            <outputDirectory>${project.build.directory}/japicmp/main</outputDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>api-compatibility-tests</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>cmp</goal>
+                        </goals>
+                        <configuration>
+                            <oldVersion>
+                                <file>
+                                    <path>
+                                        ${project.build.directory}/api-baseline/${project.artifactId}-${japicmp.baseline.version}-tests.jar
+                                    </path>
+                                </file>
+                            </oldVersion>
+                            <newVersion>
+                                <file>
+                                    <path>${project.build.directory}/${project.build.finalName}-tests.jar</path>
+                                </file>
+                            </newVersion>
+                            <outputDirectory>${project.build.directory}/japicmp/tests</outputDirectory>
                         </configuration>
                     </execution>
                 </executions>
@@ -396,4 +655,137 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Adds the GitHub Packages repository used to resolve the japicmp
+             baseline when it is not already in the local repository. It stays
+             active unless disabled with -Ddisable-github-packages, and setup-java
+             supplies read-only credentials in CI. The repository is scoped to
+             this project's build and is not inherited by consumers. -->
+        <profile>
+            <id>github-packages</id>
+            <activation>
+                <property>
+                    <name>!disable-github-packages</name>
+                </property>
+            </activation>
+            <repositories>
+                <repository>
+                    <id>github</id>
+                    <url>https://maven.pkg.github.com/eyupmiduck/liquibase_validation</url>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+            </repositories>
+        </profile>
+        <!-- Generate a CycloneDX SBOM alongside the build. Enabled explicitly by
+             the Publish verify job so the ordinary verify lifecycle stays lean. -->
+        <profile>
+            <id>sbom</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>make-sbom</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>makeAggregateBom</goal>
+                                </goals>
+                                <configuration>
+                                    <projectType>library</projectType>
+                                    <schemaVersion>1.6</schemaVersion>
+                                    <outputFormat>json</outputFormat>
+                                    <outputName>bom</outputName>
+                                    <outputDirectory>${project.build.directory}</outputDirectory>
+                                    <includeTestScope>true</includeTestScope>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- Optional mutation testing profile. Scoped to the lexer, statement
+             splitter, transaction classifier and the production-safety rules;
+             run with -Ppit (for example ./mvnw -Ppit test-compile
+             org.pitest:pitest-maven:mutationCoverage). Not part of the default
+             verify lifecycle because mutation runs are much slower. -->
+        <profile>
+            <id>pit</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <version>${pitest.version}</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.pitest</groupId>
+                                <artifactId>pitest-junit5-plugin</artifactId>
+                                <version>${pitest.junit5.version}</version>
+                            </dependency>
+                        </dependencies>
+                        <configuration>
+                            <targetClasses>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.lexer.*</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitter*</param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifier*
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexCreationRule
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexDeletionRule
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireNotValidConstraintRule
+                                </param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireIfExistsOnDropRule
+                                </param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireRollbackRule</param>
+                            </targetClasses>
+                            <targetTests>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.lexer.*Test</param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatementSplitterTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenClassifierTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexCreationRuleTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireConcurrentIndexDeletionRuleTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireNotValidConstraintRuleTest
+                                </param>
+                                <param>
+                                    io.github.eyupmiduck.changelogvalidator.linter.rules.RequireIfExistsOnDropRuleTest
+                                </param>
+                                <param>io.github.eyupmiduck.changelogvalidator.linter.rules.RequireRollbackRuleTest
+                                </param>
+                            </targetTests>
+                            <threads>2</threads>
+                            <outputFormats>
+                                <param>HTML</param>
+                                <param>XML</param>
+                            </outputFormats>
+                            <reportsDirectory>${project.build.directory}/pit-reports</reportsDirectory>
+                            <timestampedReports>false</timestampedReports>
+                            <failWhenNoMutations>true</failWhenNoMutations>
+                            <!-- Baseline is ~83%; keep headroom while catching
+                                 a substantial loss of mutation strength. -->
+                            <mutationThreshold>70</mutationThreshold>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

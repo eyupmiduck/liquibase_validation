@@ -1,6 +1,7 @@
 package io.github.eyupmiduck.changelogvalidator.linter.sql;
 
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -27,6 +28,10 @@ class SqlStatementSplitterTest {
                 Arguments.of("SELECT \"a;b\""),
                 Arguments.of("SELECT /* a;b */ 1"),
                 Arguments.of("-- a;b\nSELECT 1"));
+    }
+
+    private static Stream<String> lineEndings() {
+        return Stream.of("\n", "\r\n", "\r");
     }
 
     /**
@@ -117,6 +122,75 @@ class SqlStatementSplitterTest {
 
         assertEquals(1, statements.size());
         assertEquals("SELECT 1; SELECT 2;", statements.get(0).text());
+    }
+
+    /**
+     * An absent delimiter uses Liquibase's implicit default: semicolons plus a
+     * line containing only GO or /, while an explicit semicolon does not split
+     * on GO or /.
+     */
+    @Test
+    void absentEndDelimiterSplitsOnSemicolonGoAndSlash() {
+        assertEquals(2, SqlStatementSplitter.split("SELECT 1; SELECT 2", true, null, true).size());
+        assertEquals(2, SqlStatementSplitter.split("SELECT 1\nGO\nSELECT 2", true, null, true).size());
+        assertEquals(2, SqlStatementSplitter.split("SELECT 1\n/\nSELECT 2", true, null, true).size());
+        assertEquals(1, SqlStatementSplitter.split("SELECT 1\n/\nSELECT 2", true, ";", true).size());
+        assertEquals(1, SqlStatementSplitter.split("SELECT 1\nGO\nSELECT 2", true, ";", true).size());
+    }
+
+    /**
+     * A SQL-standard BEGIN ATOMIC body is one statement even though its body
+     * contains semicolons, while BEGIN TRANSACTION is not treated as a body.
+     */
+    @Test
+    void keepsBeginEndBodiesAsOneStatement() {
+        String beginAtomic = "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END;";
+        assertEquals(1, SqlStatementSplitter.split(beginAtomic, true, null, true).size());
+
+        assertEquals(3, SqlStatementSplitter.split("BEGIN TRANSACTION; SELECT 1; COMMIT;",
+                true, null, true).size());
+    }
+
+    /**
+     * A CASE expression inside BEGIN ATOMIC ends at its own END, not at the end
+     * of the routine body, so the body remains one statement.
+     */
+    @Test
+    void keepsCaseExpressionsInsideBeginAtomicAsOneStatement() {
+        String sql = "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC"
+                + " SELECT CASE WHEN true THEN 1 ELSE 2 END; SELECT 3; END;";
+
+        List<SqlStatement> statements = SqlStatementSplitter.split(sql);
+
+        assertEquals(1, statements.size());
+        assertTrue(statements.getFirst().text().contains("SELECT 3"));
+    }
+
+    /**
+     * An explicit end delimiter replaces the implicit BEGIN ... END suppression;
+     * semicolons inside a BEGIN ATOMIC body split when the caller asks for an
+     * explicit semicolon delimiter.
+     */
+    @Test
+    void explicitSemicolonDelimiterDisablesBeginEndSuppression() {
+        String sql = "CREATE FUNCTION f() RETURNS int LANGUAGE sql"
+                + " BEGIN ATOMIC SELECT 1; SELECT 2; END;";
+
+        assertEquals(3, SqlStatementSplitter.split(sql, true, ";", true).size());
+        assertEquals(1, SqlStatementSplitter.split(sql, true, null, true).size());
+    }
+
+    /**
+     * Transaction-control BEGIN forms are not an opening BEGIN ... END block;
+     * a punctuation or EOF after BEGIN is an exception too.
+     */
+    @Test
+    void doesNotTreatTransactionBeginFormsAsBlockOpeners() {
+        assertEquals(1, SqlStatementSplitter.split("BEGIN;").size());
+        assertEquals(1, SqlStatementSplitter.split("BEGIN WORK;").size());
+        assertEquals(1, SqlStatementSplitter.split("BEGIN").size());
+        assertEquals(2, SqlStatementSplitter.split("BEGIN; SELECT 1;").size());
+        assertEquals(2, SqlStatementSplitter.split("BEGIN WORK; SELECT 1;").size());
     }
 
     /**
@@ -257,6 +331,45 @@ class SqlStatementSplitterTest {
         assertEquals(2, statements.size());
         assertEquals("SELECT 1", statements.get(0).text());
         assertEquals("SELECT 2", statements.get(1).text());
+    }
+
+    /**
+     * Dollar-quote delimiter splitting handles LF, CRLF and CR line endings the
+     * same way, and keeps the line scan and lexer line counters in agreement.
+     */
+    @ParameterizedTest(name = "line ending {0}")
+    @MethodSource("lineEndings")
+    void splitsOnDollarQuoteDelimiterWithEveryLineEnding(String lineEnding) {
+        String sql = String.join(lineEnding, "SELECT 1", "$$", "SELECT 2", "$$", "SELECT 3");
+
+        List<SqlStatement> statements = SqlStatementSplitter.split(sql, true, "$$", true);
+
+        assertEquals(3, statements.size(), statements.toString());
+        assertEquals("SELECT 1", statements.get(0).text());
+        assertEquals("SELECT 2", statements.get(1).text());
+        assertEquals("SELECT 3", statements.get(2).text());
+        assertEquals(sql.indexOf("SELECT 3"), statements.get(2).startOffset());
+    }
+
+    /**
+     * With a dollar-quote delimiter, the token list returned with the split has
+     * real tokens inside every statement span, not one phantom dollar string
+     * spanning the delimiter lines.
+     */
+    @Test
+    void returnsTokensForEveryDollarQuoteDelimitedStatement() {
+        String sql = "CREATE TABLE a (id int)\n$$\nCREATE INDEX CONCURRENTLY i ON a (id)\n$$\n";
+        List<Token> lexed = SqlLexer.tokenize(sql);
+        SqlStatementSplitter.SplitResult result = SqlStatementSplitter.splitWithTokens(
+                sql, lexed, true, "$$", true);
+
+        assertEquals(2, result.statements().size());
+        List<Token> second = io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords.within(
+                result.tokens(), result.statements().get(1).startOffset(),
+                result.statements().get(1).endOffset());
+        assertEquals(List.of("CREATE", "INDEX", "CONCURRENTLY", "i", "ON", "a", "(", "id", ")"),
+                second.stream().map(Token::text).toList());
+        assertEquals(3, second.getFirst().line());
     }
 
     /**

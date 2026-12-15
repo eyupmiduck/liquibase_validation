@@ -29,6 +29,7 @@ class RequireIfExistsOnDropRuleTest {
     void reportsEachDropKindWithoutIfExists() {
         for (String sql : List.of(
                 "DROP TABLE t",
+                "DROP VIEW v",
                 "DROP FUNCTION f()",
                 "DROP PROCEDURE p()",
                 "DROP TRIGGER tr ON t",
@@ -38,6 +39,7 @@ class RequireIfExistsOnDropRuleTest {
         }
         for (String sql : List.of(
                 "DROP TABLE IF EXISTS t",
+                "DROP VIEW IF EXISTS v",
                 "DROP FUNCTION IF EXISTS f()",
                 "DROP PROCEDURE IF EXISTS p()",
                 "DROP TRIGGER IF EXISTS tr ON t",
@@ -50,12 +52,41 @@ class RequireIfExistsOnDropRuleTest {
     }
 
     /**
+     * Each DROP kind carries its exact {@code statement} label for whitelist
+     * matching.
+     */
+    @Test
+    void pinsTheStatementLabelForEachKind() {
+        java.util.Map<String, String> expected = java.util.Map.of(
+                "DROP TABLE t", "DROP TABLE",
+                "DROP VIEW v", "DROP VIEW",
+                "DROP FUNCTION f()", "DROP FUNCTION",
+                "DROP PROCEDURE p()", "DROP PROCEDURE",
+                "DROP TRIGGER tr ON t", "DROP TRIGGER",
+                "DROP INDEX i", "DROP INDEX",
+                "DROP INDEX CONCURRENTLY i", "DROP INDEX");
+        expected.forEach((sql, statement) ->
+                assertEquals(statement, check(sql).getFirst().statement(), sql));
+    }
+
+    /**
      * A different DROP variant is not this rule's concern.
      */
     @Test
     void ignoresUnsupportedDropForms() {
         assertTrue(check("DROP OWNED BY someone").isEmpty());
         assertTrue(check("DROP SCHEMA s").isEmpty());
+    }
+
+    /**
+     * A {@code DROP} inside an anonymous {@code DO} block is inspected too.
+     */
+    @Test
+    void checksDropsInsideDoBlocks() {
+        assertEquals(1, check("DO $$ BEGIN DROP TABLE t; END $$;").size());
+        assertTrue(check("DO $$ BEGIN DROP TABLE IF EXISTS t; END $$;").isEmpty());
+        assertTrue(check("DO LANGUAGE plpgsql $body$ BEGIN DROP TABLE IF EXISTS t; END; $body$;").isEmpty());
+        assertEquals(1, check("DO LANGUAGE plpgsql $body$ BEGIN DROP TABLE t; END; $body$;").size());
     }
 
     /**

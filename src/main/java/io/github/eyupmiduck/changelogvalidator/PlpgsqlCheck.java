@@ -1,6 +1,9 @@
 package io.github.eyupmiduck.changelogvalidator;
 
 import io.github.eyupmiduck.changelogvalidator.linter.config.YamlDocuments;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import org.yaml.snakeyaml.error.YAMLException;
 
 import java.io.IOException;
@@ -15,10 +18,13 @@ import java.util.*;
  *
  * <p>The database must have the {@code plpgsql_check} extension installed.
  * Findings are produced by {@code plpgsql_check_function_tb(...,
- * all_warnings => true)}. A trigger function is analysed once per relation it
- * is attached to (the analyser needs the trigger relation to resolve
- * {@code NEW}/{@code OLD}); an unattached trigger function is skipped, since it
- * cannot be analysed without one.
+ * all_warnings => true, use_incomment_options => false)}, so a routine cannot
+ * mute its own findings with an {@code @plpgsql_check_options} comment. A
+ * trigger function is analysed once per relation it is attached to (the
+ * analyser needs the trigger relation to resolve {@code NEW}/{@code OLD}); an
+ * unattached trigger function is reported rather than skipped, and a
+ * {@code plpgsql_check_pragma} call inside a routine is reported because it can
+ * disable the analyser without an allow-list entry.
  */
 public final class PlpgsqlCheck {
 
@@ -75,11 +81,19 @@ public final class PlpgsqlCheck {
                     -- findings in the same routine are not hidden.
                     CROSS JOIN LATERAL plpgsql_check_function_tb(
                             p.oid::regprocedure, r.relid::regclass,
-                            fatal_errors => false, all_warnings => true
+                            fatal_errors => false, all_warnings => true,
+                            use_incomment_options => false
                         ) AS issue
                     WHERE n.nspname = ANY (?)
                         AND p.prokind IN ('f', 'p')
                         AND l.lanname = 'plpgsql'
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM pg_catalog.pg_depend AS d
+                            WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                              AND d.objid = p.oid
+                              AND d.deptype = 'e'
+                        )
                     ORDER BY 1, 2, 3
                     """)) {
                 statement.setArray(1, schemaArray);
@@ -104,6 +118,11 @@ public final class PlpgsqlCheck {
                     }
                 }
             }
+            findings.addAll(unattachedTriggerFindings(connection, schemaArray));
+            findings.addAll(pragmaFindings(connection, schemaArray));
+            findings.sort(Comparator.comparing(Finding::schema)
+                    .thenComparing(Finding::function)
+                    .thenComparingInt(Finding::line));
         } finally {
             try {
                 schemaArray.free();
@@ -112,6 +131,126 @@ public final class PlpgsqlCheck {
             }
         }
         return findings;
+    }
+
+    /**
+     * Reports every PL/pgSQL trigger function with no non-internal trigger.
+     * {@code plpgsql_check_function_tb} needs a trigger relation to resolve
+     * {@code NEW}/{@code OLD}, so returning nothing would let an unattached
+     * (possibly broken) function pass silently.
+     */
+    private static List<Finding> unattachedTriggerFindings(Connection connection, Array schemaArray)
+            throws SQLException {
+        List<Finding> findings = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT n.nspname, p.proname
+                FROM pg_catalog.pg_proc AS p
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
+                WHERE n.nspname = ANY (?)
+                  AND p.prokind IN ('f', 'p')
+                  AND l.lanname = 'plpgsql'
+                  AND p.prorettype = 'pg_catalog.trigger'::pg_catalog.regtype
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.pg_trigger AS tg
+                      WHERE tg.tgfoid = p.oid AND NOT tg.tgisinternal
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.pg_depend AS d
+                      WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND d.objid = p.oid
+                        AND d.deptype = 'e'
+                  )
+                ORDER BY 1, 2
+                """)) {
+            statement.setArray(1, schemaArray);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    findings.add(new Finding(resultSet.getString(1), resultSet.getString(2), -1,
+                            "error", null,
+                            "trigger function is not attached to any trigger; attach it so "
+                                    + "plpgsql_check can analyse NEW/OLD"));
+                }
+            }
+        }
+        return findings;
+    }
+
+    /**
+     * Reports a routine that calls {@code plpgsql_check_pragma}. The pragma can
+     * disable the analyser from inside the body, which would bypass the
+     * allow-list rather than going through a reviewed entry.
+     */
+    private static List<Finding> pragmaFindings(Connection connection, Array schemaArray) throws SQLException {
+        List<Finding> findings = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT n.nspname, p.proname, p.prosrc
+                FROM pg_catalog.pg_proc AS p
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
+                WHERE n.nspname = ANY (?)
+                  AND p.prokind IN ('f', 'p')
+                  AND l.lanname = 'plpgsql'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.pg_depend AS d
+                      WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND d.objid = p.oid
+                        AND d.deptype = 'e'
+                  )
+                ORDER BY 1, 2
+                """)) {
+            statement.setArray(1, schemaArray);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    if (!callsPragma(resultSet.getString(3))) {
+                        continue;
+                    }
+                    findings.add(new Finding(resultSet.getString(1), resultSet.getString(2), -1,
+                            "error", null,
+                            "routine calls plpgsql_check_pragma, which can bypass the allow-list"));
+                }
+            }
+        }
+        return findings;
+    }
+
+    /**
+     * Returns whether a routine body contains an executable call to
+     * {@code plpgsql_check_pragma}. Tokenizing ignores comments and string
+     * literals, and keyword matching is case-insensitive, so neither a comment
+     * mentioning the name nor an differently-cased call can fool the guard.
+     */
+    private static boolean callsPragma(String body) {
+        if (body == null || body.isEmpty()) {
+            return false;
+        }
+        List<Token> tokens = SqlLexer.tokenize(body);
+        for (int i = 0; i < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (token.isTrivia()) {
+                continue;
+            }
+            boolean named = (token.type() == TokenType.WORD && token.matchesKeyword("plpgsql_check_pragma"))
+                    || (token.type() == TokenType.QUOTED_IDENTIFIER
+                    && "plpgsql_check_pragma".equals(token.identifier()));
+            if (!named) {
+                continue;
+            }
+            for (int next = i + 1; next < tokens.size(); next++) {
+                Token candidate = tokens.get(next);
+                if (candidate.isTrivia()) {
+                    continue;
+                }
+                if (candidate.type() == TokenType.PUNCTUATION && candidate.text().equals("(")) {
+                    return true;
+                }
+                break;
+            }
+        }
+        return false;
     }
 
     /**
@@ -132,6 +271,54 @@ public final class PlpgsqlCheck {
         }
         if (!missing.isEmpty()) {
             throw new IllegalArgumentException("schema not found: " + missing);
+        }
+    }
+
+    /**
+     * Counts the PL/pgSQL routines in {@code schemas}, so a contract can fail
+     * when a misconfigured schema would otherwise pass vacuously.
+     *
+     * @param connection an open connection to the database
+     * @param schemas    the schemas whose routines are counted
+     * @return the number of PL/pgSQL functions and procedures, including
+     * unattached trigger functions and excluding extension-owned routines
+     * @throws SQLException             if the catalog cannot be read
+     * @throws IllegalArgumentException if {@code schemas} is empty or names a
+     *                                  schema that does not exist
+     */
+    public static int countAnalysedRoutines(Connection connection, Collection<String> schemas) throws SQLException {
+        String[] names = schemaNames(schemas);
+        Array schemaArray = connection.createArrayOf("text", names);
+        try {
+            assertSchemasExist(connection, schemaArray, names);
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    SELECT count(*)::int
+                    FROM pg_catalog.pg_proc AS p
+                    JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                    JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
+                    WHERE n.nspname = ANY (?)
+                      AND p.prokind IN ('f', 'p')
+                      AND l.lanname = 'plpgsql'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM pg_catalog.pg_depend AS d
+                          WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                            AND d.objid = p.oid
+                            AND d.deptype = 'e'
+                      )
+                    """)) {
+                statement.setArray(1, schemaArray);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    resultSet.next();
+                    return resultSet.getInt(1);
+                }
+            }
+        } finally {
+            try {
+                schemaArray.free();
+            } catch (SQLException ignored) {
+                // A cleanup failure must not mask the count or validation error.
+            }
         }
     }
 

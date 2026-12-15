@@ -53,6 +53,11 @@ class CatalogSnapshotTest extends PostgresTestBase {
     private Connection scratch;
     private String scratchDatabase;
 
+    private static void assertChanged(Map<String, String> before, Map<String, String> after, String key) {
+        assertTrue(after.containsKey(key), () -> "missing " + key + " in " + after.keySet());
+        assertNotEquals(before.get(key), after.get(key), () -> "expected " + key + " to change");
+    }
+
     /**
      * Creates a scratch database with a fixture schema and its objects.
      */
@@ -131,6 +136,141 @@ class CatalogSnapshotTest extends PostgresTestBase {
     }
 
     /**
+     * A default-privilege change is part of the capture, including a global
+     * entry with no schema.
+     */
+    @Test
+    void capturesDefaultPrivileges() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("ALTER DEFAULT PRIVILEGES REVOKE USAGE ON TYPES FROM PUBLIC");
+            statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + FIXTURE
+                    + " GRANT USAGE ON TYPES TO PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(key -> key.startsWith("default_acl/") && key.endsWith("/" + FIXTURE + "/T")),
+                report.unexpected().toString());
+        assertTrue(report.unexpected().stream()
+                        .anyMatch(key -> key.startsWith("default_acl/") && key.endsWith("/global/T")),
+                report.unexpected().toString());
+    }
+
+    /**
+     * An enum type ACL is captured, so a PUBLIC grant or revoke cannot differ
+     * silently.
+     */
+    @Test
+    void capturesTypeAcls() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("REVOKE USAGE ON TYPE " + FIXTURE + ".color FROM PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        assertChanged(before, after, "type/" + FIXTURE + ".color");
+    }
+
+    /**
+     * A table row type's ACL is captured, because a grant on the row type does
+     * not appear on the relation's ACL.
+     */
+    @Test
+    void capturesTableRowTypeAcls() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("REVOKE USAGE ON TYPE " + FIXTURE + ".widget FROM PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        assertChanged(before, after, "type/" + FIXTURE + ".widget");
+    }
+
+    /**
+     * A column-level grant is captured, not just the relation ACL.
+     */
+    @Test
+    void capturesColumnAcls() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("GRANT SELECT (name) ON " + FIXTURE + ".widget TO PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        assertChanged(before, after, "column/" + FIXTURE + ".widget.name");
+    }
+
+    /**
+     * Row-level-security enablement and the replica identity are captured on the
+     * relation.
+     */
+    @Test
+    void capturesRowSecurityAndReplicaIdentity() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("ALTER TABLE " + FIXTURE + ".widget ENABLE ROW LEVEL SECURITY");
+            statement.execute("ALTER TABLE " + FIXTURE + ".widget REPLICA IDENTITY FULL");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        assertChanged(before, after, "relation/" + FIXTURE + ".widget");
+        assertTrue(after.get("relation/" + FIXTURE + ".widget").contains("\"row_security\": true"),
+                after.get("relation/" + FIXTURE + ".widget"));
+        assertTrue(after.get("relation/" + FIXTURE + ".widget").contains("\"replica_identity\": \"f\""),
+                after.get("relation/" + FIXTURE + ".widget"));
+    }
+
+    /**
+     * A row-level-security policy is captured as its own object.
+     */
+    @Test
+    void capturesPolicies() throws SQLException {
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("ALTER TABLE " + FIXTURE + ".widget ENABLE ROW LEVEL SECURITY");
+            statement.execute("CREATE POLICY widget_public_read ON " + FIXTURE + ".widget "
+                    + "FOR SELECT TO PUBLIC USING (true)");
+        }
+        Map<String, String> snapshot = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        String key = "policy/" + FIXTURE + ".widget.widget_public_read";
+        assertTrue(snapshot.containsKey(key), snapshot.keySet().toString());
+        assertTrue(snapshot.get(key).contains("\"roles\""), snapshot.get(key));
+        assertTrue(snapshot.get(key).contains("\"PUBLIC\""), snapshot.get(key));
+    }
+
+    /**
+     * A NOT NULL column renamed on PostgreSQL 18 keeps its old constraint name,
+     * while a fresh build generates a new one. The snapshot must key the
+     * constraint by table and column, so the two schemas still compare equal.
+     */
+    @Test
+    void renamedNotNullColumnComparesEqualOnPostgres18() throws SQLException {
+        String freshDatabase = "catalog_fresh_" + Integer.toUnsignedString(UUID.randomUUID().hashCode(), 16);
+        String schema = "rename_fixture";
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("CREATE SCHEMA " + schema);
+            statement.execute("CREATE TABLE " + schema + ".renamed (a integer NOT NULL)");
+            statement.execute("ALTER TABLE " + schema + ".renamed RENAME COLUMN a TO b");
+        }
+        createDatabase(freshDatabase);
+        try (Connection fresh = openAdminConnection(freshDatabase);
+             Statement statement = fresh.createStatement()) {
+            statement.execute("CREATE SCHEMA " + schema);
+            statement.execute("CREATE TABLE " + schema + ".renamed (b integer NOT NULL)");
+        }
+        try (Connection fresh = openAdminConnection(freshDatabase)) {
+            Map<String, String> renamed = CatalogSnapshot.capture(scratch, List.of(schema));
+            Map<String, String> built = CatalogSnapshot.capture(fresh, List.of(schema));
+
+            CatalogSnapshot.assertEquivalent(CatalogSnapshot.compare(built, renamed));
+        } finally {
+            dropDatabase(freshDatabase);
+        }
+    }
+
+    /**
      * Extension-owned objects (for example {@code citext}'s functions) are not
      * captured, even though they live in the captured {@code public} schema.
      */
@@ -162,4 +302,29 @@ class CatalogSnapshotTest extends PostgresTestBase {
         assertEquals(snapshot.get("relation/fixture.widget"), Files.readString(relation).strip());
         assertTrue(Files.isRegularFile(root.resolve("function/fixture.bump/(integer).json")));
     }
+
+    /**
+     * Materialising PostgreSQL's default owner or PUBLIC grants with an
+     * explicit REVOKE/GRANT round trip compares equal to the original NULL ACL.
+     */
+    @Test
+    void normalizesExplicitDefaultAcls() throws SQLException {
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("GRANT ALL ON SCHEMA " + FIXTURE + " TO CURRENT_USER");
+            statement.execute("GRANT ALL ON TABLE " + FIXTURE + ".widget TO CURRENT_USER");
+            statement.execute("GRANT ALL ON SEQUENCE " + FIXTURE + ".widget_seq TO CURRENT_USER");
+            statement.execute("REVOKE EXECUTE ON FUNCTION " + FIXTURE + ".bump(integer) FROM PUBLIC");
+            statement.execute("GRANT EXECUTE ON FUNCTION " + FIXTURE + ".bump(integer) TO PUBLIC");
+            statement.execute("REVOKE USAGE ON TYPE " + FIXTURE + ".color FROM PUBLIC");
+            statement.execute("GRANT USAGE ON TYPE " + FIXTURE + ".color TO PUBLIC");
+            statement.execute("REVOKE USAGE ON DOMAIN " + FIXTURE + ".positive_int FROM PUBLIC");
+            statement.execute("GRANT USAGE ON DOMAIN " + FIXTURE + ".positive_int TO PUBLIC");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertTrue(report.equivalent(), () -> report.describe(20));
+    }
+
 }

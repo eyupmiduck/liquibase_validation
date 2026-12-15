@@ -6,8 +6,8 @@ import io.github.eyupmiduck.changelogvalidator.linter.Severity;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfig;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfigLoader;
 import io.github.eyupmiduck.changelogvalidator.linter.config.Whitelist;
-import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
 import io.github.eyupmiduck.changelogvalidator.linter.model.ChangelogModel;
+import io.github.eyupmiduck.changelogvalidator.linter.model.ChangelogProject;
 import io.github.eyupmiduck.changelogvalidator.linter.report.JsonReporter;
 import io.github.eyupmiduck.changelogvalidator.linter.report.Reporter;
 import io.github.eyupmiduck.changelogvalidator.linter.report.SarifReporter;
@@ -103,7 +103,9 @@ public final class LinterCli {
             return 0;
         }
         try {
-            LinterConfig config = LinterConfigLoader.load(options.config());
+            LinterConfig config = options.explicitConfig()
+                    ? LinterConfigLoader.loadRequired(options.config())
+                    : LinterConfigLoader.load(options.config());
             if (options.failOn() != null) {
                 config = config.withFailOn(options.failOn());
             }
@@ -111,13 +113,16 @@ public final class LinterCli {
                 return listRules(config, options.reporter(), out, err);
             }
             boolean ignoreFailures = options.ignoreFailures() || config.failOn() == null;
-            List<ChangeSet> changeSets = ChangelogModel.changesets(options.changelogRoot(), options.master());
-            if (changeSets.isEmpty()) {
+            if (!ignoreFailures) {
+                warnIneffectiveIncludes(config, err);
+            }
+            ChangelogProject project = ChangelogModel.project(options.changelogRoot(), options.master());
+            if (project.changesets().isEmpty()) {
                 err.println("error: no changesets found in " + options.master());
                 return 2;
             }
             Linter linter = new Linter(Rules.all(config), Rules.projectRules(), Rules.projectAnalysisRules(config), config);
-            List<Finding> findings = linter.lint(changeSets);
+            List<Finding> findings = linter.lint(project);
             if (options.updateWhitelist()) {
                 return updateWhitelist(options, findings, out, err);
             }
@@ -134,6 +139,25 @@ public final class LinterCli {
         } catch (IOException | RuntimeException e) {
             err.println("error: " + describe(e));
             return 2;
+        }
+    }
+
+    private static void warnIneffectiveIncludes(LinterConfig config, PrintStream err) {
+        if (config.failOn() == null || config.include().isEmpty()) {
+            return;
+        }
+        Map<String, Severity> defaults = new HashMap<>();
+        for (RuleCatalog.Entry entry : RuleCatalog.entries(config)) {
+            defaults.put(entry.id(), entry.severity());
+        }
+        for (String id : config.include()) {
+            Severity severity = config.severityFor(id, defaults.get(id));
+            if (severity != null && !severity.atLeast(config.failOn())) {
+                err.println("warning: included rule '" + id + "' has severity '"
+                        + severity.name().toLowerCase(Locale.ROOT) + "' below failOn '"
+                        + config.failOn().name().toLowerCase(Locale.ROOT)
+                        + "'; its findings will not fail the run");
+            }
         }
     }
 
@@ -299,12 +323,13 @@ public final class LinterCli {
      */
     private record Options(Path changelogRoot, Path master, Path config, Path whitelist, Reporter reporter,
                            Severity failOn, boolean ignoreFailures, boolean help, boolean version,
-                           boolean listRules, boolean updateWhitelist) {
+                           boolean listRules, boolean updateWhitelist, boolean explicitConfig) {
 
         private static Options parse(String[] args) {
             Path changelogRoot = null;
             Path master = null;
             Path config = Path.of(".liquibase-linter.yml");
+            boolean explicitConfig = false;
             Path whitelist = Path.of(".liquibase-linter-whitelist.yml");
             Reporter reporter = new TtyReporter();
             Severity failOn = null;
@@ -338,6 +363,7 @@ public final class LinterCli {
                     case "-c", "--config" -> {
                         mark(seen, "config", argument);
                         config = Path.of(value(args, ++i, argument));
+                        explicitConfig = true;
                     }
                     case "-w", "--whitelist" -> {
                         mark(seen, "whitelist", argument);
@@ -372,7 +398,7 @@ public final class LinterCli {
                     ? master
                     : changelogRoot == null ? null : changelogRoot.resolve("db.changelog-master.xml");
             return new Options(changelogRoot, masterFile, config, whitelist, reporter, failOn, ignoreFailures,
-                    help, version, listRules, updateWhitelist);
+                    help, version, listRules, updateWhitelist, explicitConfig);
         }
 
         private static void mark(Set<String> seen, String canonical, String argument) {

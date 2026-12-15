@@ -3,6 +3,8 @@ package io.github.eyupmiduck.changelogvalidator.testing;
 import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
+import liquibase.change.CheckSum;
+import liquibase.changelog.ChangeSet;
 import liquibase.database.Database;
 import liquibase.database.DatabaseFactory;
 import liquibase.database.jvm.JdbcConnection;
@@ -11,6 +13,8 @@ import liquibase.resource.ClassLoaderResourceAccessor;
 import liquibase.resource.ResourceAccessor;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -81,6 +85,10 @@ public final class LiquibaseSession implements AutoCloseable {
         }
     }
 
+    private static String quote(String identifier) {
+        return '"' + identifier.replace("\"", "\"\"") + '"';
+    }
+
     /**
      * The changesets that would run on the next update, in changelog order. A run
      * of an already-applied changelog returns an empty list; a {@code runAlways}
@@ -111,6 +119,88 @@ public final class LiquibaseSession implements AutoCloseable {
             throw new IllegalStateException("could not apply the changelog: " + e.getMessage(), e);
         }
         return pending;
+    }
+
+    /**
+     * Applies the next pending changeset, returning its id. This is the
+     * changeset-at-a-time counterpart to {@link #apply()}, used by contracts
+     * that compare the catalog before and after each changeset.
+     *
+     * @return the applied changeset id, or an empty list when nothing was
+     * applied
+     */
+    public List<String> applyOne() {
+        List<String> pendingBefore = unrunChangeSets();
+        try {
+            liquibase.update(1, new Contexts(), new LabelExpression());
+        } catch (LiquibaseException e) {
+            throw new IllegalStateException("could not apply the next changeset: " + e.getMessage(), e);
+        }
+        List<String> pendingAfter = unrunChangeSets();
+        List<String> applied = new ArrayList<>(pendingBefore);
+        applied.removeAll(pendingAfter);
+        return List.copyOf(applied);
+    }
+
+    /**
+     * Makes every applied {@code runOnChange} changeset in this changelog look
+     * changed, so the next {@link #apply()} re-executes it exactly as an edited
+     * {@code runOnChange} changeset would. Each affected tracking row gets a
+     * checksum that cannot match its content; a normal changeset's checksum is
+     * left alone. The returned ids are the changesets that will re-run.
+     *
+     * @return the {@code runOnChange} changeset ids forced to re-execute
+     */
+    public List<String> forceRunOnChangeReexecution() {
+        List<String> forced = new ArrayList<>();
+        try {
+            List<ChangeSet> runOnChange = liquibase.getDatabaseChangeLog().getChangeSets().stream()
+                    .filter(ChangeSet::isRunOnChange)
+                    .toList();
+            CheckSum different = CheckSum.compute("lv-875.17 force runOnChange re-execution");
+            String table = quote(database.getLiquibaseSchemaName()) + "."
+                    + quote(database.getDatabaseChangeLogTableName());
+            try (PreparedStatement statement = ((JdbcConnection) database.getConnection())
+                    .getWrappedConnection().prepareStatement("UPDATE " + table
+                            + " SET md5sum = ? WHERE id = ? AND author = ? AND filename = ?")) {
+                for (ChangeSet changeSet : runOnChange) {
+                    statement.setString(1, different.toString());
+                    statement.setString(2, changeSet.getId());
+                    statement.setString(3, changeSet.getAuthor());
+                    statement.setString(4, changeSet.getFilePath());
+                    int updated = statement.executeUpdate();
+                    if (updated != 1) {
+                        throw new IllegalStateException("expected one tracking row for changeset "
+                                + changeSet.getId() + " in " + changeSet.getFilePath() + ", updated " + updated);
+                    }
+                    forced.add(changeSet.getId());
+                }
+            }
+        } catch (LiquibaseException | SQLException e) {
+            throw new IllegalStateException("could not force runOnChange re-execution: " + e.getMessage(), e);
+        }
+        return List.copyOf(forced);
+    }
+
+    /**
+     * Rolls back the most recently applied changeset, returning its id. This is
+     * the changeset-at-a-time counterpart to {@link #rollbackAll()}.
+     *
+     * @return the rolled-back changeset id, or an empty list when nothing was
+     * rolled back
+     */
+    public List<String> rollbackOne() {
+        List<String> pendingBefore = unrunChangeSets();
+        try {
+            liquibase.rollback(1, new Contexts(), new LabelExpression());
+        } catch (LiquibaseException e) {
+            throw new IllegalStateException("could not roll back the last changeset: " + e.getMessage(), e);
+        }
+        List<String> pendingAfter = unrunChangeSets();
+        List<String> rolledBack = new ArrayList<>(pendingAfter);
+        rolledBack.removeAll(pendingBefore);
+        Collections.reverse(rolledBack);
+        return List.copyOf(rolledBack);
     }
 
     /**

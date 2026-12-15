@@ -12,7 +12,7 @@ import java.util.Objects;
  *
  * <p>{@link #of(List)} creates a minimal project from a changeset list for
  * callers that do not have the files, such as a unit test. File-level rules
- * treat that project as having no changelog root and do nothing.
+ * that need the graph reject that project because it has no changelog root.
  *
  * @param root       the changelog root, or {@code null} for a minimal project
  * @param master     the master changelog, or {@code null} for a minimal project

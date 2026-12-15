@@ -7,7 +7,6 @@ import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.model.RoutineBodies;
-import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,7 +22,8 @@ import java.util.List;
  * catches a nested subquery's star.
  *
  * <p>The rule is an error and on by default. It checks forward and rollback
- * routine bodies.
+ * routine bodies, including routines defined by {@code <sql>} or
+ * {@code <sqlFile>} rather than only {@code <createProcedure>}.
  */
 public final class RoutineSelectStarRule implements Rule {
 
@@ -90,10 +90,10 @@ public final class RoutineSelectStarRule implements Rule {
 
     private void collect(List<SqlUnit> units, List<Violation> violations) {
         for (SqlUnit unit : units) {
-            if (unit.source().kind() != SqlSource.Kind.ROUTINE_BODY || !RuleSupport.appliesToPostgres(unit)) {
+            if (!RuleSupport.appliesToPostgres(unit)) {
                 continue;
             }
-            for (RoutineBodies.Body body : RoutineBodies.find(List.of(unit))) {
+            for (RoutineBodies.Body body : RuleSupport.routineBodies(unit)) {
                 List<Token> tokens = body.tokens().stream().filter(token -> !token.isTrivia()).toList();
                 for (int i = 0; i < tokens.size(); i++) {
                     if (tokens.get(i).matchesKeyword("SELECT")) {

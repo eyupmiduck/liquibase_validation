@@ -58,10 +58,10 @@ public final class SarifReporter implements Reporter {
         Path absolute = file.toAbsolutePath().normalize();
         Path workingDirectory = Path.of("").toAbsolutePath().normalize();
         if (!absolute.startsWith(workingDirectory)) {
-            // toUri() already authorises and percent-encodes the absolute path
-            // (and keeps the drive letter on Windows); re-encoding it would turn
-            // %20 into %2520.
-            return absolute.toUri().getRawPath();
+            // toUri() emits a file: URI and percent-encodes the path (keeping
+            // the drive letter on Windows); re-encoding it would turn %20 into
+            // %2520.
+            return absolute.toUri().toString();
         }
         String path = workingDirectory.relativize(absolute).toString().replace('\\', '/');
         int firstSegmentEnd = path.indexOf('/');
@@ -107,7 +107,8 @@ public final class SarifReporter implements Reporter {
         out.append('{')
                 .append("\"$schema\":").append(Json.quote(SCHEMA)).append(',')
                 .append("\"version\":").append(Json.quote(SCHEMA_VERSION)).append(',')
-                .append("\"runs\":[{\"tool\":{\"driver\":{\"name\":").append(Json.quote(TOOL_NAME))
+                .append("\"runs\":[{\"columnKind\":\"unicodeCodePoints\",\"tool\":{\"driver\":{\"name\":")
+                .append(Json.quote(TOOL_NAME))
                 .append(",\"informationUri\":").append(Json.quote(INFORMATION_URI))
                 .append(",\"rules\":[");
         int ruleIndex = 0;

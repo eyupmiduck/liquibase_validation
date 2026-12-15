@@ -97,6 +97,23 @@ class RoutineArgumentNamingRuleTest {
                 + " RETURN QUERY SELECT 1 FROM app.t FOR UPDATE; END;").isEmpty());
     }
 
+    /**
+     * {@code RETURNS TABLE} columns are OUT parameters and use the {@code o_}
+     * prefix.
+     */
+    @Test
+    void reportsReturnsTableColumnsAsOutParameters() {
+        List<Rule.Violation> violations = new RoutineArgumentNamingRule().check(context(SqlSource.Kind.ROUTINE_BODY,
+                "CREATE FUNCTION app.f(i_x integer) RETURNS TABLE (x integer) AS $$ SELECT i_x $$ LANGUAGE sql;"));
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().message().contains("'x'"));
+        assertTrue(violations.getFirst().message().contains("o_"));
+
+        assertTrue(new RoutineArgumentNamingRule().check(context(SqlSource.Kind.ROUTINE_BODY,
+                "CREATE FUNCTION app.f(i_x integer) RETURNS TABLE (o_x integer)"
+                        + " AS $$ SELECT i_x $$ LANGUAGE sql;")).isEmpty());
+    }
+
     @Test
     void ignoresSqlLanguageBodies() {
         assertTrue(new RoutineArgumentNamingRule().check(context(SqlSource.Kind.ROUTINE_BODY,
@@ -114,6 +131,21 @@ class RoutineArgumentNamingRuleTest {
         RuleContext context = new RuleContext(RuleTestSupport.changeSet(true, true, null, false),
                 List.of(unit), List.of());
         assertTrue(new RoutineArgumentNamingRule().check(context).isEmpty());
+    }
+
+    /**
+     * A function declared inside a {@code <sql>} or {@code <sqlFile>} source
+     * has its parameter and local names checked like a {@code createProcedure}
+     * source.
+     */
+    @Test
+    void checksRoutinesDeclaredInInlineAndFileSql() {
+        String sql = "CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$\n"
+                + "DECLARE total int;\n"
+                + "BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;";
+        for (SqlSource.Kind kind : List.of(SqlSource.Kind.INLINE_SQL, SqlSource.Kind.SQL_FILE)) {
+            assertEquals(2, new RoutineArgumentNamingRule().check(context(kind, sql)).size(), kind.name());
+        }
     }
 
     @Test

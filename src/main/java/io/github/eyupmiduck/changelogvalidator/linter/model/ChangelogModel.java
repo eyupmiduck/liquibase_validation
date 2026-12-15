@@ -3,9 +3,8 @@ package io.github.eyupmiduck.changelogvalidator.linter.model;
 import io.github.eyupmiduck.changelogvalidator.ChangelogIncludes;
 import io.github.eyupmiduck.changelogvalidator.ChangelogValidator;
 import io.github.eyupmiduck.changelogvalidator.XmlDocuments;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
+import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlNormalizer;
+import org.w3c.dom.*;
 
 import java.io.File;
 import java.io.IOException;
@@ -52,9 +51,10 @@ import java.util.regex.Pattern;
  */
 public final class ChangelogModel {
 
-    private static final String DEFAULT_END_DELIMITER = ";";
     private static final Pattern INTEGER = Pattern.compile("-?\\d+");
     private static final Pattern INTEGER_OR_DECIMAL = Pattern.compile("-?\\d+(?:\\.\\d+)?");
+    private static final int MAX_INCLUDE_VISITS = 10_000;
+    private static final int MAX_CHANGESETS = 100_000;
 
     private ChangelogModel() {
     }
@@ -88,7 +88,8 @@ public final class ChangelogModel {
         Path master = masterChangelog.toAbsolutePath().normalize();
         Map<String, String> globals = new LinkedHashMap<>();
         ProjectAccumulator accumulator = new ProjectAccumulator();
-        visit(root, master, globals, new LinkedHashMap<>(), accumulator, new LinkedHashSet<>());
+        Map<Path, ParsedXml> parsedCache = new HashMap<>();
+        visit(root, master, globals, new LinkedHashMap<>(), accumulator, new LinkedHashSet<>(), parsedCache);
         return accumulator.project(root, master, globals);
     }
 
@@ -103,67 +104,118 @@ public final class ChangelogModel {
      */
     private static void visit(Path root, Path changelogFile, Map<String, String> globals,
                               Map<String, String> inheritedLocals, ProjectAccumulator accumulator,
-                              Set<Path> active) throws IOException {
+                              Set<Path> active, Map<Path, ParsedXml> parsedCache) throws IOException {
         Path normalized = changelogFile.toAbsolutePath().normalize();
         if (active.contains(normalized)) {
             throw new IOException("circular changelog include: " + normalized);
+        }
+        accumulator.visits++;
+        if (accumulator.visits > MAX_INCLUDE_VISITS) {
+            throw budgetExceeded("include visits", active, normalized);
         }
         active.add(normalized);
         Map<String, String> locals = new LinkedHashMap<>(inheritedLocals);
         FileBuilder file = new FileBuilder(normalized, snapshot(globals, inheritedLocals));
         accumulator.files.add(file);
+        FileBuilder previous = accumulator.current;
+        accumulator.current = file;
         try {
             if (ChangelogIncludes.isSqlFile(normalized)) {
                 for (ChangeSet changeSet : FormattedSqlChangelog.parse(normalized,
                         snapshot(globals, locals))) {
-                    accumulator.changesets.add(changeSet);
-                    file.changesets.add(changeSet);
+                    addChangeSet(accumulator, file, changeSet, active, normalized);
                 }
             } else {
-                Document document = parse(normalized);
-                Map<Element, Integer> lines = elementLines(document, XmlDocuments.startTagLines(normalized));
-                for (Element child : childElements(document.getDocumentElement())) {
-                    switch (tagName(child)) {
-                        case "property" -> addProperty(globals, locals, child);
-                        case "include" -> {
-                            String included = child.getAttribute("file");
-                            if (included.isBlank()) {
-                                throw new IOException("include without a file attribute: " + normalized);
-                            }
-                            boolean relativeToChangelogFile =
-                                    booleanAttribute(child, "relativeToChangelogFile", false);
-                            Path base = relativeToChangelogFile ? normalized.getParent() : root;
-                            Path resolved = resolveWithin(root, base, included, "include");
-                            file.includes.add(resolved);
-                            visit(root, resolved, globals, locals, accumulator, active);
-                        }
-                        case "changeSet" -> {
-                            ChangeSet changeSet = changeSet(root, normalized, child,
-                                    snapshot(globals, locals), lines);
-                            accumulator.changesets.add(changeSet);
-                            file.changesets.add(changeSet);
-                        }
-                        case "includeAll" -> {
-                            for (Path included : ChangelogIncludes.includeAll(root, normalized, child)) {
-                                file.includes.add(included);
-                                if (ChangelogIncludes.isSqlFile(included)
-                                        && !ChangelogIncludes.isFormattedSql(included)) {
-                                    addIncludeAllSql(root, included, globals, locals, accumulator);
-                                } else {
-                                    visit(root, included, globals, locals, accumulator, active);
-                                }
-                            }
-                        }
-                        default -> {
-                            // Other databaseChangeLog children (preConditions, ...) carry no
-                            // changeset or property this model needs.
-                        }
-                    }
+                ParsedXml parsed = parsedCache.get(normalized);
+                if (parsed == null) {
+                    Document document = parse(normalized);
+                    Map<Element, XmlDocuments.StartTag> positions = elementPositions(document,
+                            XmlDocuments.startTags(normalized));
+                    parsed = new ParsedXml(document, positions);
+                    parsedCache.put(normalized, parsed);
                 }
+                visitChildren(root, normalized, parsed.document().getDocumentElement(), globals, locals,
+                        accumulator, active, parsed.positions(), parsedCache);
             }
         } finally {
             file.properties = snapshot(globals, locals);
+            accumulator.current = previous;
             active.remove(normalized);
+        }
+    }
+
+    private static void visitChildren(Path root, Path changelogFile, Element parent,
+                                      Map<String, String> globals, Map<String, String> locals,
+                                      ProjectAccumulator accumulator, Set<Path> active,
+                                      Map<Element, XmlDocuments.StartTag> positions,
+                                      Map<Path, ParsedXml> parsedCache) throws IOException {
+        FileBuilder file = accumulator.currentFile(changelogFile);
+        for (Element child : childElements(parent)) {
+            switch (tagName(child)) {
+                case "property" -> addProperty(globals, locals, child);
+                case "include" -> {
+                    String included = child.getAttribute("file");
+                    if (included.isBlank()) {
+                        throw new IOException("include without a file attribute: " + changelogFile);
+                    }
+                    boolean relativeToChangelogFile =
+                            booleanAttribute(child, "relativeToChangelogFile", false);
+                    Path base = relativeToChangelogFile ? changelogFile.getParent() : root;
+                    Path resolved = resolveWithin(root, base, included, "include");
+                    file.includes.add(resolved);
+                    visit(root, resolved, globals, locals, accumulator, active, parsedCache);
+                }
+                case "changeSet" -> {
+                    ChangeSet changeSet = changeSet(root, changelogFile, child,
+                            snapshot(globals, locals), positions);
+                    addChangeSet(accumulator, file, changeSet, active, changelogFile);
+                }
+                case "includeAll" -> {
+                    for (Path included : ChangelogIncludes.includeAll(root, changelogFile, child)) {
+                        file.includes.add(included);
+                        if (ChangelogIncludes.isSqlFile(included)
+                                && !ChangelogIncludes.isFormattedSql(included)) {
+                            addIncludeAllSql(root, included, globals, locals, accumulator,
+                                    active, changelogFile);
+                        } else {
+                            visit(root, included, globals, locals, accumulator, active, parsedCache);
+                        }
+                    }
+                }
+                case "modifyChangeSets" -> {
+                    validateModifyChangeSets(child, changelogFile);
+                    visitChildren(root, changelogFile, child, globals, locals, accumulator, active,
+                            positions, parsedCache);
+                }
+                default -> {
+                    // Other databaseChangeLog children (preConditions, ...) carry no
+                    // changeset or property this model needs.
+                }
+            }
+        }
+    }
+
+    private static void validateModifyChangeSets(Element element, Path changelogFile) throws IOException {
+        org.w3c.dom.NamedNodeMap attributes = element.getAttributes();
+        for (int i = 0; i < attributes.getLength(); i++) {
+            String name = attributes.item(i).getNodeName();
+            if (name.startsWith("xmlns") || name.contains(":")) {
+                continue;
+            }
+            switch (name) {
+                case "runWith" -> {
+                    String value = element.getAttribute("runWith");
+                    if (!value.isBlank() && !value.equalsIgnoreCase("jdbc")) {
+                        throw new IOException("modifyChangeSets runWith:" + value
+                                + " is not supported by the linter at " + changelogFile);
+                    }
+                }
+                case "runWithSpoolFile", "stripComments", "endDelimiter" ->
+                        throw new IOException("modifyChangeSets attribute '" + name
+                                + "' is not supported by the linter at " + changelogFile);
+                default -> throw new IOException("unsupported modifyChangeSets attribute '" + name
+                        + "' at " + changelogFile);
+            }
         }
     }
 
@@ -176,19 +228,39 @@ public final class ChangelogModel {
      * changelog instead.
      */
     private static void addIncludeAllSql(Path root, Path file, Map<String, String> globals,
-                                         Map<String, String> locals, ProjectAccumulator accumulator) {
+                                         Map<String, String> locals, ProjectAccumulator accumulator,
+                                         Set<Path> active, Path includingFile) throws IOException {
         Path normalized = file.toAbsolutePath().normalize();
         Map<String, String> properties = snapshot(globals, locals);
         FileBuilder sqlFile = new FileBuilder(normalized, properties);
         accumulator.files.add(sqlFile);
         String id = root.relativize(normalized).toString().replace(File.separatorChar, '/');
         SqlSource source = new SqlSource(SqlSource.Kind.SQL_FILE, normalized, null,
-                true, DEFAULT_END_DELIMITER, false, null, 1);
+                true, null, false, null, 1);
         ChangeSet changeSet = new ChangeSet(id, "includeAll", normalized, true, false,
                 null, null, null, List.of(source), false, List.of(),
                 new Normalisation(properties, List.of()), 1);
+        addChangeSet(accumulator, sqlFile, changeSet, active, includingFile);
+    }
+
+    private static void addChangeSet(ProjectAccumulator accumulator, FileBuilder file, ChangeSet changeSet,
+                                     Set<Path> active, Path current) throws IOException {
+        if (accumulator.changesets.size() >= MAX_CHANGESETS) {
+            throw budgetExceeded("changesets", active, current);
+        }
         accumulator.changesets.add(changeSet);
-        sqlFile.changesets.add(changeSet);
+        file.changesets.add(changeSet);
+    }
+
+    private static IOException budgetExceeded(String kind, Set<Path> active, Path current) {
+        List<String> chain = new ArrayList<>();
+        for (Path path : active) {
+            chain.add(path.getFileName().toString());
+        }
+        chain.add(current.getFileName().toString());
+        return new IOException("changelog " + kind + " budget exceeded (" + MAX_INCLUDE_VISITS
+                + " visits / " + MAX_CHANGESETS + " changesets); include chain: "
+                + String.join(" -> ", chain));
     }
 
     /**
@@ -206,22 +278,28 @@ public final class ChangelogModel {
      * elements in document order, so each tag name's line queue supplies the
      * matching element.
      */
-    private static Map<Element, Integer> elementLines(Document document,
-                                                      Map<String, Deque<Integer>> linesByTag) {
-        Map<Element, Integer> lines = new IdentityHashMap<>();
-        assignLines(document.getDocumentElement(), linesByTag, lines);
-        return lines;
+    private static Map<Element, XmlDocuments.StartTag> elementPositions(
+            Document document, Map<String, Deque<XmlDocuments.StartTag>> tagsByTag) {
+        Map<Element, XmlDocuments.StartTag> positions = new IdentityHashMap<>();
+        assignPositions(document.getDocumentElement(), tagsByTag, positions);
+        return positions;
     }
 
-    private static void assignLines(Element element, Map<String, Deque<Integer>> linesByTag,
-                                    Map<Element, Integer> lines) {
-        Deque<Integer> tagLines = linesByTag.get(element.getTagName());
-        if (tagLines != null && !tagLines.isEmpty()) {
-            lines.put(element, tagLines.removeFirst());
+    private static void assignPositions(Element element,
+                                        Map<String, Deque<XmlDocuments.StartTag>> tagsByTag,
+                                        Map<Element, XmlDocuments.StartTag> positions) {
+        Deque<XmlDocuments.StartTag> tags = tagsByTag.get(element.getTagName());
+        if (tags != null && !tags.isEmpty()) {
+            positions.put(element, tags.removeFirst());
         }
         for (Element child : childElements(element)) {
-            assignLines(child, linesByTag, lines);
+            assignPositions(child, tagsByTag, positions);
         }
+    }
+
+    private static XmlDocuments.StartTag position(Map<Element, XmlDocuments.StartTag> positions,
+                                                  Element element) {
+        return positions.getOrDefault(element, new XmlDocuments.StartTag(1, 1));
     }
 
     /**
@@ -256,7 +334,7 @@ public final class ChangelogModel {
 
     private static ChangeSet changeSet(Path root, Path changelogFile, Element element,
                                        Map<String, String> properties,
-                                       Map<Element, Integer> lines) throws IOException {
+                                       Map<Element, XmlDocuments.StartTag> positions) throws IOException {
         List<SqlSource> sqlSources = new ArrayList<>();
         List<SqlSource> rollbackSources = new ArrayList<>();
         List<SqlModification> modifySql = new ArrayList<>();
@@ -265,38 +343,43 @@ public final class ChangelogModel {
             switch (tagName(child)) {
                 case "rollback" -> {
                     rollbackDefined = true;
-                    List<Element> rollbackChildren = childElements(child);
+                    List<Element> rollbackChildren = childElements(child).stream()
+                            .filter(rollbackChild -> !"comment".equals(tagName(rollbackChild)))
+                            .toList();
                     if (rollbackChildren.isEmpty()) {
-                        String text = child.getTextContent();
+                        String text = directText(child);
                         if (text != null && !text.isBlank()) {
-                            rollbackSources.add(inlineSql(text, lines.getOrDefault(child, 1)));
+                            XmlDocuments.StartTag tag = position(positions, child);
+                            rollbackSources.add(new SqlSource(SqlSource.Kind.INLINE_SQL, null, text,
+                                    true, null, false, null, tag.line(), tag.column()));
                         }
                     } else {
                         for (Element rollbackChild : rollbackChildren) {
+                            XmlDocuments.StartTag tag = position(positions, rollbackChild);
                             rollbackSources.addAll(sourcesFor(root, changelogFile, rollbackChild,
-                                    lines.getOrDefault(rollbackChild, 1)));
+                                    tag, properties));
                         }
                     }
                 }
                 case "modifySql" -> modifySql.addAll(modifications(child));
                 default -> sqlSources.addAll(sourcesFor(root, changelogFile, child,
-                        lines.getOrDefault(child, 1)));
+                        position(positions, child), properties));
             }
         }
         return new ChangeSet(
                 element.getAttribute("id"),
                 element.getAttribute("author"),
                 changelogFile,
-                booleanAttribute(element, "runInTransaction", true),
-                booleanAttribute(element, "runOnChange", false),
-                optionalAttribute(element, "dbms"),
-                optionalAttribute(element, "context"),
-                optionalAttribute(element, "labels"),
+                booleanAttribute(element, "runInTransaction", true, properties, changelogFile),
+                booleanAttribute(element, "runOnChange", false, properties, changelogFile),
+                expandedOptionalAttribute(element, "dbms", properties, changelogFile),
+                expandedOptionalAttribute(element, "context", properties, changelogFile),
+                expandedOptionalAttribute(element, "labels", properties, changelogFile),
                 sqlSources,
                 rollbackDefined,
                 rollbackSources,
                 new Normalisation(properties, modifySql),
-                lines.getOrDefault(element, 1));
+                position(positions, element).line());
     }
 
     /**
@@ -304,13 +387,14 @@ public final class ChangelogModel {
      * for a structured change type the model renders, a synthetic inline source.
      * The same resolution is used for forward and rollback children.
      */
-    private static List<SqlSource> sourcesFor(Path root, Path changelogFile, Element child, int line)
-            throws IOException {
-        List<SqlSource> sources = sqlSources(root, changelogFile, child, line);
+    private static List<SqlSource> sourcesFor(Path root, Path changelogFile, Element child,
+                                              XmlDocuments.StartTag tag,
+                                              Map<String, String> properties) throws IOException {
+        List<SqlSource> sources = sqlSources(root, changelogFile, child, tag, properties);
         if (sources.isEmpty()) {
             String structured = structuredSql(child);
             if (structured != null) {
-                sources = List.of(inlineSql(structured, line));
+                sources = List.of(inlineSql(structured, tag.line(), 1));
             }
         }
         return sources;
@@ -341,8 +425,8 @@ public final class ChangelogModel {
         return modifications;
     }
 
-    private static SqlSource inlineSql(String sql, int line) {
-        return new SqlSource(SqlSource.Kind.INLINE_SQL, null, sql, true, DEFAULT_END_DELIMITER, false, null, line);
+    private static SqlSource inlineSql(String sql, int line, int column) {
+        return new SqlSource(SqlSource.Kind.INLINE_SQL, null, sql, true, null, false, null, line, column);
     }
 
     private static String structuredSql(Element change) {
@@ -365,6 +449,16 @@ public final class ChangelogModel {
             case "dropPrimaryKey" -> dropPrimaryKeySql(change);
             case "createSequence" -> createSequenceSql(change);
             case "dropSequence" -> dropSequenceSql(change);
+            case "renameTable" -> renameTableSql(change);
+            case "dropTable" -> dropTableSql(change);
+            case "dropView" -> dropViewSql(change);
+            case "renameView" -> renameViewSql(change);
+            case "dropForeignKeyConstraint" -> dropForeignKeyConstraintSql(change);
+            case "dropUniqueConstraint" -> dropUniqueConstraintSql(change);
+            case "addAutoIncrement" -> addAutoIncrementSql(change);
+            case "addLookupTable" -> addLookupTableSql(change);
+            case "mergeColumns" -> mergeColumnsSql(change);
+            case "dropAllForeignKeyConstraints" -> dropAllForeignKeyConstraintsSql(change);
             default -> null;
         };
     }
@@ -619,6 +713,112 @@ public final class ChangelogModel {
         return sequence == null ? null : "DROP SEQUENCE " + sequence + ";";
     }
 
+    private static String renameTableSql(Element change) {
+        String oldTable = qualified(change.getAttribute("schemaName"), change.getAttribute("oldTableName"));
+        String newTable = change.getAttribute("newTableName");
+        if (oldTable == null || newTable.isBlank()) {
+            return null;
+        }
+        return "ALTER TABLE " + oldTable + " RENAME TO " + newTable + ";";
+    }
+
+    private static String dropTableSql(Element change) {
+        String table = table(change);
+        return table == null ? null : "DROP TABLE " + table + ";";
+    }
+
+    private static String dropViewSql(Element change) {
+        String view = qualified(change.getAttribute("schemaName"), change.getAttribute("viewName"));
+        if (view == null) {
+            return null;
+        }
+        String ifExists = booleanAttribute(change, "ifExists", false) ? "IF EXISTS " : "";
+        return "DROP VIEW " + ifExists + view + ";";
+    }
+
+    private static String renameViewSql(Element change) {
+        String oldView = qualified(change.getAttribute("schemaName"), change.getAttribute("oldViewName"));
+        String newView = change.getAttribute("newViewName");
+        if (oldView == null || newView.isBlank()) {
+            return null;
+        }
+        return "ALTER VIEW " + oldView + " RENAME TO " + newView + ";";
+    }
+
+    private static String dropForeignKeyConstraintSql(Element change) {
+        String base = qualified(firstNonBlank(change.getAttribute("baseTableSchemaName"),
+                change.getAttribute("schemaName")), change.getAttribute("baseTableName"));
+        String constraint = change.getAttribute("constraintName");
+        if (base == null || constraint.isBlank()) {
+            return null;
+        }
+        return "ALTER TABLE " + base + " DROP CONSTRAINT " + constraint + ";";
+    }
+
+    private static String dropUniqueConstraintSql(Element change) {
+        String table = table(change);
+        String constraint = change.getAttribute("constraintName");
+        if (table == null || constraint.isBlank()) {
+            return null;
+        }
+        return "ALTER TABLE " + table + " DROP CONSTRAINT " + constraint + ";";
+    }
+
+    private static String addAutoIncrementSql(Element change) {
+        String table = table(change);
+        String column = change.getAttribute("columnName");
+        if (table == null || column.isBlank()) {
+            return null;
+        }
+        return "ALTER TABLE " + table + " ALTER COLUMN " + column
+                + " ADD GENERATED BY DEFAULT AS IDENTITY;";
+    }
+
+    private static String addLookupTableSql(Element change) {
+        String newTable = qualified(change.getAttribute("newTableSchemaName"),
+                change.getAttribute("newTableName"));
+        String newColumn = change.getAttribute("newColumnName");
+        String existingTable = qualified(change.getAttribute("existingTableSchemaName"),
+                change.getAttribute("existingTableName"));
+        String existingColumn = change.getAttribute("existingColumnName");
+        String type = firstNonBlank(change.getAttribute("newColumnDataType"), "text");
+        if (newTable == null || newColumn.isBlank() || existingTable == null || existingColumn.isBlank()) {
+            return null;
+        }
+        String constraint = firstNonBlank(change.getAttribute("finalConstraintName"),
+                firstNonBlank(change.getAttribute("constraintName"), "lookup_fk"));
+        return "CREATE TABLE " + newTable + " (" + newColumn + " " + type + "); "
+                + "ALTER TABLE " + newTable + " ADD PRIMARY KEY (" + newColumn + "); "
+                + "ALTER TABLE " + existingTable + " ADD CONSTRAINT " + constraint
+                + " FOREIGN KEY (" + existingColumn + ") REFERENCES " + newTable
+                + " (" + newColumn + ");";
+    }
+
+    private static String mergeColumnsSql(Element change) {
+        String table = table(change);
+        String finalColumn = change.getAttribute("finalColumnName");
+        String finalType = change.getAttribute("finalColumnType");
+        String column1 = change.getAttribute("column1Name");
+        String column2 = change.getAttribute("column2Name");
+        if (table == null || finalColumn.isBlank() || finalType.isBlank()
+                || column1.isBlank() || column2.isBlank()) {
+            return null;
+        }
+        return "ALTER TABLE " + table + " ADD COLUMN " + finalColumn + " " + finalType + "; "
+                + "UPDATE " + table + " SET " + finalColumn + " = " + column1 + " || "
+                + sqlString(change.getAttribute("joinString")) + " || " + column2 + "; "
+                + "ALTER TABLE " + table + " DROP COLUMN " + column1 + ", DROP COLUMN " + column2 + ";";
+    }
+
+    private static String dropAllForeignKeyConstraintsSql(Element change) {
+        String table = qualified(firstNonBlank(change.getAttribute("baseTableSchemaName"),
+                change.getAttribute("schemaName")), change.getAttribute("baseTableName"));
+        if (table == null) {
+            return null;
+        }
+        return "ALTER TABLE " + table + " DROP CONSTRAINT all_foreign_keys;";
+    }
+
     private static String table(Element change) {
         return qualified(change.getAttribute("schemaName"), change.getAttribute("tableName"));
     }
@@ -743,20 +943,23 @@ public final class ChangelogModel {
         return schema == null || schema.isBlank() ? name : schema + "." + name;
     }
 
-    private static List<SqlSource> sqlSources(Path root, Path changelogFile, Element element, int line)
-            throws IOException {
+    private static List<SqlSource> sqlSources(Path root, Path changelogFile, Element element,
+                                              XmlDocuments.StartTag tag,
+                                              Map<String, String> properties) throws IOException {
         return switch (tagName(element)) {
             case "sql" -> List.of(new SqlSource(
                     SqlSource.Kind.INLINE_SQL,
                     null,
-                    element.getTextContent(),
-                    booleanAttribute(element, "splitStatements", true),
-                    delimiterAttribute(element),
-                    booleanAttribute(element, "stripComments", false),
-                    optionalAttribute(element, "dbms"),
-                    line));
-            case "sqlFile" -> fileSource(SqlSource.Kind.SQL_FILE, root, changelogFile, element, line);
-            case "createProcedure", "createFunction" -> routineSource(root, changelogFile, element, line);
+                    directText(element),
+                    booleanAttribute(element, "splitStatements", true, properties, changelogFile),
+                    delimiterAttribute(element, properties, changelogFile),
+                    booleanAttribute(element, "stripComments", false, properties, changelogFile),
+                    expandedOptionalAttribute(element, "dbms", properties, changelogFile),
+                    tag.line(), tag.column()));
+            case "sqlFile" -> fileSource(SqlSource.Kind.SQL_FILE, root, changelogFile, element,
+                    tag, properties);
+            case "createProcedure", "createFunction" -> routineSource(
+                    root, changelogFile, element, tag, properties);
             default -> List.of();
         };
     }
@@ -766,12 +969,13 @@ public final class ChangelogModel {
      * {@code path} attribute when present, otherwise from the element's inline
      * text (Liquibase also allows the routine body as the element's content).
      */
-    private static List<SqlSource> routineSource(Path root, Path changelogFile, Element element, int line)
-            throws IOException {
-        if (!element.getAttribute("path").isBlank()) {
-            return fileSource(SqlSource.Kind.ROUTINE_BODY, root, changelogFile, element, line);
+    private static List<SqlSource> routineSource(Path root, Path changelogFile, Element element,
+                                                 XmlDocuments.StartTag tag,
+                                                 Map<String, String> properties) throws IOException {
+        if (!expandAttribute(element.getAttribute("path"), "path", properties, changelogFile).isBlank()) {
+            return fileSource(SqlSource.Kind.ROUTINE_BODY, root, changelogFile, element, tag, properties);
         }
-        String text = element.getTextContent();
+        String text = directText(element);
         if (text == null || text.isBlank()) {
             return List.of();
         }
@@ -782,21 +986,24 @@ public final class ChangelogModel {
                 // Liquibase executes a routine body as one statement and does not
                 // support splitStatements on these change types.
                 false,
-                delimiterAttribute(element),
-                booleanAttribute(element, "stripComments", false),
-                optionalAttribute(element, "dbms"),
-                line));
+                delimiterAttribute(element, properties, changelogFile),
+                booleanAttribute(element, "stripComments", false, properties, changelogFile),
+                expandedOptionalAttribute(element, "dbms", properties, changelogFile),
+                tag.line(), tag.column()));
     }
 
     private static List<SqlSource> fileSource(SqlSource.Kind kind, Path root, Path changelogFile, Element element,
-                                              int line) throws IOException {
-        String path = element.getAttribute("path");
+                                              XmlDocuments.StartTag tag,
+                                              Map<String, String> properties) throws IOException {
+        validateEncoding(element, properties, changelogFile);
+        String path = expandAttribute(element.getAttribute("path"), "path", properties, changelogFile);
         if (path.isBlank()) {
             // fileSource is only reached for sqlFile (routineSource handles an inline
             // body first), and Liquibase requires sqlFile/@path.
             throw new IOException("sqlFile without a path attribute: " + changelogFile);
         }
-        boolean relativeToChangelogFile = booleanAttribute(element, "relativeToChangelogFile", false);
+        boolean relativeToChangelogFile = booleanAttribute(
+                element, "relativeToChangelogFile", false, properties, changelogFile);
         Path base = relativeToChangelogFile ? changelogFile.getParent() : root;
         return List.of(new SqlSource(
                 kind,
@@ -805,11 +1012,11 @@ public final class ChangelogModel {
                 // Liquibase executes a routine body as one statement and does not
                 // support splitStatements on createProcedure/createFunction.
                 kind != SqlSource.Kind.ROUTINE_BODY
-                        && booleanAttribute(element, "splitStatements", true),
-                delimiterAttribute(element),
-                booleanAttribute(element, "stripComments", false),
-                optionalAttribute(element, "dbms"),
-                line));
+                        && booleanAttribute(element, "splitStatements", true, properties, changelogFile),
+                delimiterAttribute(element, properties, changelogFile),
+                booleanAttribute(element, "stripComments", false, properties, changelogFile),
+                expandedOptionalAttribute(element, "dbms", properties, changelogFile),
+                tag.line(), tag.column()));
     }
 
     /**
@@ -828,6 +1035,65 @@ public final class ChangelogModel {
         return ChangelogIncludes.resolveWithin(root, base, reference, kind);
     }
 
+    private static boolean booleanAttribute(Element element, String name, boolean defaultValue,
+                                            Map<String, String> properties, Path changelogFile) throws IOException {
+        if (!element.hasAttribute(name)) {
+            return defaultValue;
+        }
+        String value = expandAttribute(element.getAttribute(name), name, properties, changelogFile);
+        Boolean parsed = LiquibaseBoolean.parse(value);
+        return parsed == null ? defaultValue : parsed;
+    }
+
+    private static String expandedOptionalAttribute(Element element, String name,
+                                                    Map<String, String> properties, Path changelogFile)
+            throws IOException {
+        return element.hasAttribute(name)
+                ? expandAttribute(element.getAttribute(name), name, properties, changelogFile)
+                : null;
+    }
+
+    private static String expandAttribute(String value, String name, Map<String, String> properties,
+                                          Path changelogFile) throws IOException {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        String expanded = SqlNormalizer.expandProperties(value, properties);
+        if (expanded.contains("${")) {
+            throw new IOException("unresolved property placeholder in " + name + " attribute '"
+                    + value + "' at " + changelogFile);
+        }
+        return expanded;
+    }
+
+    private static String delimiterAttribute(Element element, Map<String, String> properties, Path changelogFile)
+            throws IOException {
+        return element.hasAttribute("endDelimiter")
+                ? expandAttribute(element.getAttribute("endDelimiter"), "endDelimiter", properties, changelogFile)
+                : null;
+    }
+
+    private static void validateEncoding(Element element, Map<String, String> properties, Path changelogFile)
+            throws IOException {
+        if (!element.hasAttribute("encoding")) {
+            return;
+        }
+        String value = expandAttribute(element.getAttribute("encoding"), "encoding", properties, changelogFile);
+        if (value.isBlank()) {
+            return;
+        }
+        java.nio.charset.Charset charset;
+        try {
+            charset = java.nio.charset.Charset.forName(value.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IOException("unsupported SQL file encoding '" + value + "' at " + changelogFile, e);
+        }
+        if (!java.nio.charset.StandardCharsets.UTF_8.equals(charset)) {
+            throw new IOException("unsupported SQL file encoding '" + value
+                    + "'; the linter reads SQL files as UTF-8 at " + changelogFile);
+        }
+    }
+
     private static boolean booleanAttribute(Element element, String name, boolean defaultValue) {
         if (!element.hasAttribute(name)) {
             return defaultValue;
@@ -839,12 +1105,28 @@ public final class ChangelogModel {
         return parsed == null ? defaultValue : parsed;
     }
 
-    private static String delimiterAttribute(Element element) {
-        return element.hasAttribute("endDelimiter") ? element.getAttribute("endDelimiter") : DEFAULT_END_DELIMITER;
-    }
-
     private static String optionalAttribute(Element element, String name) {
         return element.hasAttribute(name) ? element.getAttribute(name) : null;
+    }
+
+    /**
+     * Returns only the direct text, CDATA and entity-reference children of
+     * {@code element}, so a {@code <comment>} child (which Liquibase stores
+     * separately) is not concatenated into the SQL. The XML parser expands
+     * entity references lazily, so the predefined entities appear as
+     * {@code EntityReference} nodes rather than text.
+     */
+    private static String directText(Element element) {
+        StringBuilder text = new StringBuilder();
+        NodeList children = element.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Text node) {
+                text.append(node.getData());
+            } else if (children.item(i) instanceof EntityReference entity) {
+                text.append(entity.getTextContent());
+            }
+        }
+        return text.toString();
     }
 
     private static List<Element> childElements(Element parent) {
@@ -862,6 +1144,9 @@ public final class ChangelogModel {
         return XmlDocuments.parse(changelogFile);
     }
 
+    private record ParsedXml(Document document, Map<Element, XmlDocuments.StartTag> positions) {
+    }
+
     /**
      * Accumulates the graph while {@link #visit} walks it.
      */
@@ -869,6 +1154,19 @@ public final class ChangelogModel {
 
         private final List<FileBuilder> files = new ArrayList<>();
         private final List<ChangeSet> changesets = new ArrayList<>();
+        private int visits;
+        private FileBuilder current;
+
+        private FileBuilder currentFile(Path path) throws IOException {
+            Path normalized = path.toAbsolutePath().normalize();
+            if (current == null || !current.path.equals(normalized)) {
+                current = files.stream()
+                        .filter(file -> file.path.equals(normalized))
+                        .reduce((first, second) -> second)
+                        .orElseThrow(() -> new IOException("no active changelog file: " + normalized));
+            }
+            return current;
+        }
 
         private ChangelogProject project(Path root, Path master, Map<String, String> properties) {
             List<ChangelogProject.File> finished = files.stream()

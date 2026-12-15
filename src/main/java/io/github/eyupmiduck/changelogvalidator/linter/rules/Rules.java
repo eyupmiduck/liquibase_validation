@@ -42,10 +42,11 @@ public final class Rules {
     }
 
     private static List<Rule> build(Integer pgVersion, LinterConfig config) {
+        Set<String> committingProcedures = committingProcedures(config);
         return List.of(
-                new RunInTransactionRequiredRule(pgVersion),
-                new SingleStatementRule(pgVersion),
-                new PreferSingleStatementRule(pgVersion),
+                new RunInTransactionRequiredRule(pgVersion, committingProcedures),
+                new SingleStatementRule(pgVersion, committingProcedures),
+                new PreferSingleStatementRule(pgVersion, committingProcedures),
                 new RequireConcurrentIndexCreationRule(),
                 new RequireConcurrentIndexDeletionRule(),
                 new RequireRollbackRule(),
@@ -61,7 +62,8 @@ public final class Rules {
                 new RequireNotValidConstraintRule(),
                 new RequireIfExistsOnDropRule(),
                 new ChangesetAuthorRequiredRule(),
-                new ChangesetFileNameMatchesIdRule());
+                new ChangesetFileNameMatchesIdRule(),
+                new SqlLexErrorRule());
     }
 
     /**
@@ -127,6 +129,20 @@ public final class Rules {
      */
     private static Set<String> allowedRoutines(LinterConfig config) {
         return stringSetOption(config, DynamicSqlRule.ID, "allowedRoutines");
+    }
+
+    /**
+     * Reads the {@code committingProcedures} glob patterns for the classifier
+     * rules from any of the three rules' options, so a project configures them
+     * once and both the transaction and single-statement rules agree.
+     */
+    private static Set<String> committingProcedures(LinterConfig config) {
+        Set<String> patterns = new java.util.LinkedHashSet<>();
+        for (String ruleId : List.of(RunInTransactionRequiredRule.ID, SingleStatementRule.ID,
+                PreferSingleStatementRule.ID)) {
+            patterns.addAll(stringSetOption(config, ruleId, "committingProcedures"));
+        }
+        return Set.copyOf(patterns);
     }
 
     /**

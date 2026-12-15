@@ -133,10 +133,30 @@ class LinterCliTest {
     @Test
     void acceptsAValueBeginningWithDash() throws IOException {
         Path root = changelog("clean", CLEAN);
+        Path dashed = Path.of("-config.yml");
+        Files.writeString(dashed, "");
+        try {
+            Result result = run("--changelog-root", root.toString(), "--config", "-config.yml");
 
-        Result result = run("--changelog-root", root.toString(), "--config", "-config.yml");
+            assertEquals(0, result.code(), result.err());
+        } finally {
+            Files.deleteIfExists(dashed);
+        }
+    }
 
-        assertEquals(0, result.code());
+    /**
+     * A missing explicit {@code --config} file is a runtime error instead of a
+     * silent fallback that disables every opt-in safety rule.
+     */
+    @Test
+    void failsWhenAnExplicitConfigFileIsMissing() throws IOException {
+        Path root = changelog("clean", CLEAN);
+
+        Result result = run("--changelog-root", root.toString(),
+                "--config", tempDir.resolve("missing.yml").toString());
+
+        assertEquals(2, result.code());
+        assertTrue(result.err().contains("config file not found"), result.err());
     }
 
     /**
@@ -167,6 +187,67 @@ class LinterCliTest {
         Result result = run("--changelog-root", root.toString(), "--config", config.toString());
 
         assertEquals(0, result.code());
+    }
+
+    /**
+     * An included opt-in rule configured at error gates an unwhitelisted finding,
+     * and the CLI warns when an included rule's severity is below failOn.
+     */
+    @Test
+    void includedRulesGateAndWarnWhenBelowFailOn() throws IOException {
+        Path root = changelog("include-gate", """
+                <changeSet id="001-check" author="a" dbms="postgresql">
+                    <sql>ALTER TABLE app.t ADD CONSTRAINT c CHECK (x > 0);</sql>
+                    <rollback/>
+                </changeSet>
+                """);
+        Path gating = config("""
+                failOn: error
+                exclude:
+                  - block-raw-alter-table
+                include:
+                  - require-not-valid-constraint
+                rules:
+                  require-not-valid-constraint: error
+                """);
+        Result configured = run("--changelog-root", root.toString(), "--config", gating.toString());
+        assertEquals(1, configured.code(), configured.err());
+
+        Path warning = config("""
+                failOn: error
+                exclude:
+                  - block-raw-alter-table
+                include:
+                  - require-not-valid-constraint
+                """);
+        Result warned = run("--changelog-root", root.toString(), "--config", warning.toString());
+        assertEquals(0, warned.code(), warned.err());
+        assertTrue(warned.err().contains("included rule 'require-not-valid-constraint'"), warned.err());
+        assertTrue(warned.err().contains("below failOn"), warned.err());
+    }
+
+    /**
+     * An included project rule with a warning default is also warned about when
+     * failOn is higher, and {@code --fail-on none} suppresses the warning.
+     */
+    @Test
+    void includedProjectRuleWarnsBelowFailOnUnlessFailOnNone() throws IOException {
+        Path root = changelog("include-project-warning", CLEAN);
+        Path warning = config("""
+                failOn: error
+                include:
+                  - project-duplicate-object
+                """);
+
+        Result warned = run("--changelog-root", root.toString(), "--config", warning.toString());
+        assertEquals(0, warned.code(), warned.err());
+        assertTrue(warned.err().contains("included rule 'project-duplicate-object'"), warned.err());
+        assertTrue(warned.err().contains("below failOn"), warned.err());
+
+        Result ignored = run("--changelog-root", root.toString(), "--config", warning.toString(),
+                "--fail-on", "none");
+        assertEquals(0, ignored.code(), ignored.err());
+        assertFalse(ignored.err().contains("below failOn"), ignored.err());
     }
 
     /**
@@ -432,7 +513,7 @@ class LinterCliTest {
         Path root = changelog("suppressed", """
                 <changeSet id="001-bad" author="a" dbms="postgresql">
                     <sql>
-                        -- liquibase-linter:ignore reason=accepted for this test
+                        -- liquibase-linter:ignore changeset-run-in-transaction-required reason=accepted for this test
                         CREATE INDEX CONCURRENTLY idx ON t (c);
                     </sql>
                 </changeSet>
@@ -465,6 +546,47 @@ class LinterCliTest {
     }
 
     /**
+     * A blanket or rule-less suppression fails closed with exit 2.
+     */
+    @Test
+    void rejectsBlanketInlineSuppression() throws IOException {
+        Path root = changelog("blanket-suppression", """
+                <changeSet id="001-bad" author="a" dbms="postgresql">
+                    <sql>
+                        -- liquibase-linter:ignore reason=too broad
+                        CREATE INDEX CONCURRENTLY idx ON t (c);
+                    </sql>
+                </changeSet>
+                """);
+
+        Result result = run("--changelog-root", root.toString());
+
+        assertEquals(2, result.code());
+        assertTrue(result.err().contains("explicit rule ids"), result.err());
+    }
+
+    /**
+     * An unused named suppression is stale and fails the run.
+     */
+    @Test
+    void failsOnStaleInlineSuppression() throws IOException {
+        Path root = changelog("stale-suppression", """
+                <changeSet id="001-ok" author="a">
+                    <sql>
+                        -- liquibase-linter:ignore changeset-run-in-transaction-required reason=not needed
+                        SELECT 1;
+                    </sql>
+                </changeSet>
+                """);
+
+        Result result = run("--changelog-root", root.toString());
+
+        assertEquals(1, result.code(), result.err());
+        assertTrue(result.out().contains("unused inline suppression"), result.out());
+        assertTrue(result.err().contains("1 finding: 1 error"), result.err());
+    }
+
+    /**
      * A suppression naming an unknown rule fails closed.
      */
     @Test
@@ -482,6 +604,30 @@ class LinterCliTest {
 
         assertEquals(2, result.code());
         assertTrue(result.err().contains("unknown rule id"), result.err());
+    }
+
+    /**
+     * The CLI builds a full changelog project, so a project-analysis rule such
+     * as {@code project-unregistered-routine} actually fires and fails the run.
+     */
+    @Test
+    void reportsUnregisteredRoutineFilesFromTheCli() throws IOException {
+        Path root = changelog("orphan-routine", CLEAN);
+        Path orphan = root.resolve("functions/app/orphan.sql");
+        Files.createDirectories(orphan.getParent());
+        Files.writeString(orphan, "CREATE FUNCTION app.orphan() RETURNS int LANGUAGE sql AS 'SELECT 1';\n");
+        Path config = config("""
+                failOn: warning
+                include:
+                  - project-unregistered-routine
+                """);
+
+        Result result = run("--changelog-root", root.toString(), "--config", config.toString(),
+                "--reporter", "json");
+
+        assertEquals(1, result.code(), result.err());
+        assertTrue(result.out().contains("project-unregistered-routine"), result.out());
+        assertTrue(result.err().contains("1 finding: 0 errors, 1 warning, 0 info"), result.err());
     }
 
     /**
@@ -554,8 +700,11 @@ class LinterCliTest {
         Path root = changelog("bad", FORBIDDEN);
         Path whitelist = whitelist("""
                 - rule: changeset-run-in-transaction-required
+                  changeset: 001-bad
                   reason: first
-                - changeset: 001-bad
+                - rule: changeset-run-in-transaction-required
+                  changeset: 001-bad
+                  statement: CREATE INDEX CONCURRENTLY
                   reason: second
                 """);
 

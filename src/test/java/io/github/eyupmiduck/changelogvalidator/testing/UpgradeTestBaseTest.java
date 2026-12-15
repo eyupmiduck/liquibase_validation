@@ -1,6 +1,11 @@
 package io.github.eyupmiduck.changelogvalidator.testing;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.engine.JupiterTestEngine;
+import org.junit.platform.engine.TestExecutionResult;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.testkit.engine.EngineExecutionResults;
+import org.junit.platform.testkit.engine.EngineTestKit;
 
 import java.io.File;
 import java.io.IOException;
@@ -48,6 +53,73 @@ class UpgradeTestBaseTest extends UpgradeTestBase {
     }
 
     /**
+     * Builds a previous-release jar whose master changelog differs from the
+     * current classpath changelog.
+     */
+    private static Path buildDivergentJar() throws IOException {
+        Path fixture = Path.of("target", "upgrade-test-fixture", "divergent");
+        Files.createDirectories(fixture);
+        Path jar = fixture.resolve("previous.jar");
+        String master = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <databaseChangeLog
+                        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                                            https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+                    <changeSet id="previous-001" author="lee.horner" dbms="postgresql">
+                        <sql>CREATE TABLE public.upgrade_only (id integer);</sql>
+                    </changeSet>
+                </databaseChangeLog>
+                """;
+        try (JarOutputStream jarOutput = new JarOutputStream(Files.newOutputStream(jar))) {
+            jarOutput.putNextEntry(new JarEntry("db/changelog/db.changelog-master.xml"));
+            jarOutput.write(master.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jarOutput.closeEntry();
+        }
+        return jar;
+    }
+
+    private static List<String> failureMessages(EngineExecutionResults results) {
+        return results.containerEvents().failed()
+                .map(event -> event.getRequiredPayload(TestExecutionResult.class))
+                .map(result -> result.getThrowable().map(Throwable::getMessage).orElse(""))
+                .toList();
+    }
+
+    /**
+     * A previous release whose schema differs from the current build must fail
+     * the catalog comparison, not pass because the comparison ran on empty or
+     * equal captures.
+     */
+    @Test
+    void failsWhenThePreviousReleaseLeavesACatalogDifference() {
+        EngineExecutionResults results = EngineTestKit.engine(new JupiterTestEngine())
+                .selectors(DiscoverySelectors.selectClass(DivergentPreviousRelease.class))
+                .execute();
+
+        assertTrue(failureMessages(results).stream()
+                        .anyMatch(message -> message.contains("upgraded schema differs from the from-scratch build")
+                                && message.contains("relation/public.upgrade_only")),
+                () -> "expected a catalog difference failure, got: " + failureMessages(results));
+    }
+
+    /**
+     * A missing previous release fails rather than skipping the whole upgrade
+     * test. A project's first release must opt out explicitly.
+     */
+    @Test
+    void failsWhenThePreviousReleaseIsMissing() {
+        EngineExecutionResults results = EngineTestKit.engine(new JupiterTestEngine())
+                .selectors(DiscoverySelectors.selectClass(MissingPreviousRelease.class))
+                .execute();
+
+        assertTrue(failureMessages(results).stream()
+                        .anyMatch(message -> message.contains("no published release below")),
+                () -> "expected a missing-release failure, got: " + failureMessages(results));
+    }
+
+    /**
      * The coordinates are unused because the fixture jar is supplied directly.
      */
     @Override
@@ -80,5 +152,54 @@ class UpgradeTestBaseTest extends UpgradeTestBase {
                         + report().currentRelease());
         assertEquals(1, upgradeDsl().fetchOne("SELECT 1").get(0, Integer.class));
         assertTrue(upgradeDatabaseName().startsWith("upgrade_"));
+    }
+
+    /**
+     * A previous-release fixture that creates a table the current changelog does
+     * not create.
+     */
+    static class DivergentPreviousRelease extends UpgradeTestBase {
+
+        @Override
+        protected PublishedRelease.Coordinates releaseCoordinates() {
+            return new PublishedRelease.Coordinates(
+                    "https://example.invalid/repo", "io.github.eyupmiduck",
+                    "liquibase-validation", "9999.0.0");
+        }
+
+        @Override
+        protected Optional<Path> previousReleaseJar() {
+            try {
+                return Optional.of(buildDivergentJar());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        @Test
+        void upgradeTestBody() {
+        }
+    }
+
+    /**
+     * A previous-release fixture with no release at all, standing in for a 404.
+     */
+    static class MissingPreviousRelease extends UpgradeTestBase {
+
+        @Override
+        protected PublishedRelease.Coordinates releaseCoordinates() {
+            return new PublishedRelease.Coordinates(
+                    "https://example.invalid/repo", "io.github.eyupmiduck",
+                    "liquibase-validation", "9999.0.0");
+        }
+
+        @Override
+        protected Optional<Path> previousReleaseJar() {
+            return Optional.empty();
+        }
+
+        @Test
+        void upgradeTestBody() {
+        }
     }
 }

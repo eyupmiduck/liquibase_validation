@@ -31,6 +31,10 @@ class RequireNotValidConstraintRuleTest {
         assertTrue(check("ALTER TABLE public.t ADD CONSTRAINT c CHECK (x > 0) NOT VALID").isEmpty());
         assertEquals(1, check("ALTER TABLE public.t ADD FOREIGN KEY (x) REFERENCES other (id)").size());
         assertTrue(check("ALTER TABLE public.t ADD FOREIGN KEY (x) REFERENCES other (id) NOT VALID").isEmpty());
+        assertEquals("ALTER TABLE ... ADD CONSTRAINT",
+                check("ALTER TABLE public.t ADD CONSTRAINT c CHECK (x > 0)").getFirst().statement());
+        assertEquals("ALTER TABLE ... ADD CONSTRAINT",
+                check("ALTER TABLE public.t ADD FOREIGN KEY (x) REFERENCES other (id)").getFirst().statement());
         assertEquals(Severity.WARNING, new RequireNotValidConstraintRule().defaultSeverity());
         assertTrue(!new RequireNotValidConstraintRule().enabledByDefault());
     }
@@ -105,6 +109,38 @@ class RequireNotValidConstraintRuleTest {
     }
 
     /**
+     * IF EXISTS and ONLY prefixes are skipped when extracting the table name,
+     * the same-changeset fresh-table exemption applies to them, and the finding
+     * points at the ADD token.
+     */
+    @Test
+    void handlesIfExistsAndOnlyAndReportsTheAddLocation() {
+        for (String prefix : List.of("IF EXISTS ", "ONLY ", "IF EXISTS ONLY ")) {
+            String sql = "CREATE TABLE s.t (x integer); ALTER TABLE " + prefix
+                    + "s.t ADD CONSTRAINT c CHECK (x > 0)";
+            assertTrue(check(sql).isEmpty(), prefix);
+
+            List<Rule.Violation> violations = check("ALTER TABLE " + prefix
+                    + "s.t\n  ADD CONSTRAINT c CHECK (x > 0)");
+            assertEquals(1, violations.size(), prefix);
+            Rule.Violation violation = violations.getFirst();
+            assertTrue(violation.message().contains("existing table s.t"), violation.message());
+            assertEquals(2, violation.line(), prefix);
+            assertEquals(3, violation.column(), prefix);
+        }
+    }
+
+    /**
+     * CREATE TABLE IF NOT EXISTS may be a no-op, so it does not make the table
+     * fresh for the validating-constraint exemption.
+     */
+    @Test
+    void doesNotExemptIfNotExistsTable() {
+        assertEquals(1, check("CREATE TABLE IF NOT EXISTS t (x integer);"
+                + " ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0)").size());
+    }
+
+    /**
      * A validating constraint in a later ADD clause is still reported; an earlier
      * clause that is not a CHECK/FOREIGN KEY must not abandon the statement.
      */
@@ -128,6 +164,29 @@ class RequireNotValidConstraintRuleTest {
         assertEquals(1, check("ALTER TABLE t ADD CONSTRAINT c1 CHECK (x > 0),"
                 + " ADD CONSTRAINT c2 CHECK (y > 0) NOT VALID").size());
         assertEquals(1, check("ALTER TABLE t ADD CONSTRAINT c CHECK (NOT valid)").size());
+    }
+
+    /**
+     * An {@code ALTER TABLE ... ADD CONSTRAINT} inside an anonymous {@code DO}
+     * block is inspected.
+     */
+    @Test
+    void checksConstraintsInsideDoBlocks() {
+        assertEquals(1, check("DO $$ BEGIN ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0); END $$;").size());
+        assertTrue(check("DO $$ BEGIN ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0) NOT VALID; END $$;").isEmpty());
+    }
+
+    /**
+     * A simple dynamic DDL string executed inside a DO block is inspected, and
+     * a dynamically created table counts as fresh for the exemption.
+     */
+    @Test
+    void inspectsDynamicDdlInsideDoBlocks() {
+        assertEquals(1, check("DO $$ BEGIN"
+                + " EXECUTE format('ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0)');"
+                + " END $$;").size());
+        assertTrue(check("DO $$ BEGIN EXECUTE 'CREATE TABLE t (x int)'; END $$;"
+                + " ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0);").isEmpty());
     }
 
     /**

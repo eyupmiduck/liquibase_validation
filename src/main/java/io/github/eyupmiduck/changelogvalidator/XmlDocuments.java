@@ -76,6 +76,33 @@ public final class XmlDocuments {
     }
 
     /**
+     * Returns the start-tag position of each element, in document order. A SAX
+     * parser consumes the whole start tag before invoking the callback, so line
+     * and column locate the first character after the tag's closing {@code >};
+     * a namespace-prefixed name is keyed by its qualified name, matching
+     * {@link org.w3c.dom.Element#getTagName()}.
+     *
+     * @param documentFile the XML file
+     * @return the start-tag positions by element name, in document order
+     * @throws IOException           if the file cannot be read or parsed
+     * @throws IllegalStateException if the installed JAXP implementation does not
+     *                               support the required hardening features
+     */
+    public static Map<String, Deque<StartTag>> startTags(Path documentFile) throws IOException {
+        SAXParserFactory factory = SAXParserFactory.newInstance();
+        factory.setNamespaceAware(true);
+        XMLReader reader = hardenedReader(factory);
+        TagLineHandler handler = new TagLineHandler();
+        reader.setContentHandler(handler);
+        try (InputStream input = Files.newInputStream(documentFile)) {
+            reader.parse(new InputSource(input));
+        } catch (SAXException e) {
+            throw new IOException("failed to parse XML " + documentFile, e);
+        }
+        return handler.tags();
+    }
+
+    /**
      * Returns the line of each element's start tag, in document order. A SAX
      * parser consumes the whole start tag before invoking the callback, so a
      * single-line tag reports its (only) line and a tag whose attributes wrap
@@ -90,22 +117,15 @@ public final class XmlDocuments {
      *                               support the required hardening features
      */
     public static Map<String, Deque<Integer>> startTagLines(Path documentFile) throws IOException {
-        SAXParserFactory factory = SAXParserFactory.newInstance();
-        factory.setNamespaceAware(true);
-        // Configure the parser before parsing so a rejected hardening feature or
-        // access property is reported as a configuration failure, not as a
-        // malformed document. SAXParserFactory has no setAttribute, so the JAXP
-        // access properties are set on the SAXParser it creates; that is the
-        // documented SAX mechanism (the DOM path uses factory.setAttribute).
-        XMLReader reader = hardenedReader(factory);
-        TagLineHandler handler = new TagLineHandler();
-        reader.setContentHandler(handler);
-        try (InputStream input = Files.newInputStream(documentFile)) {
-            reader.parse(new InputSource(input));
-        } catch (SAXException e) {
-            throw new IOException("failed to parse XML " + documentFile, e);
+        Map<String, Deque<Integer>> lines = new HashMap<>();
+        for (Map.Entry<String, Deque<StartTag>> entry : startTags(documentFile).entrySet()) {
+            Deque<Integer> queue = new ArrayDeque<>();
+            for (StartTag tag : entry.getValue()) {
+                queue.add(tag.line());
+            }
+            lines.put(entry.getKey(), queue);
         }
-        return handler.lines();
+        return lines;
     }
 
     private static XMLReader hardenedReader(SAXParserFactory factory) {
@@ -128,11 +148,28 @@ public final class XmlDocuments {
     }
 
     /**
+     * The position immediately after an element start tag.
+     *
+     * @param line   the one-based line of the character after the tag
+     * @param column the one-based column of the character after the tag
+     */
+    public record StartTag(int line, int column) {
+        /**
+         * Validates the position is one-based.
+         */
+        public StartTag {
+            if (line < 1 || column < 1) {
+                throw new IllegalArgumentException("line and column must be one-based");
+            }
+        }
+    }
+
+    /**
      * Collects start-tag lines from a SAX parse.
      */
     private static final class TagLineHandler extends DefaultHandler {
 
-        private final Map<String, Deque<Integer>> lines = new HashMap<>();
+        private final Map<String, Deque<StartTag>> tags = new HashMap<>();
         private Locator locator;
 
         @Override
@@ -148,11 +185,17 @@ public final class XmlDocuments {
             }
             String name = qName == null || qName.isEmpty() ? localName : qName;
             int line = locator.getLineNumber();
-            lines.computeIfAbsent(name, ignored -> new ArrayDeque<>()).add(line < 1 ? 1 : line);
+            int column = locator.getColumnNumber();
+            if (line < 1 || column < 1) {
+                throw new SAXException("the SAX parser did not report a one-based start position for <"
+                        + name + ">");
+            }
+            tags.computeIfAbsent(name, ignored -> new ArrayDeque<>())
+                    .add(new StartTag(line, column));
         }
 
-        private Map<String, Deque<Integer>> lines() {
-            return lines;
+        private Map<String, Deque<StartTag>> tags() {
+            return tags;
         }
     }
 }

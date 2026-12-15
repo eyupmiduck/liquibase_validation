@@ -10,6 +10,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.sql.TransactionForbiddenCl
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Requires a changeset that contains a statement PostgreSQL forbids inside a
@@ -27,23 +28,36 @@ public final class RunInTransactionRequiredRule implements Rule {
     public static final String ID = "changeset-run-in-transaction-required";
 
     private final Integer pgVersion;
+    private final Set<String> committingProcedures;
 
     /**
-     * Creates the rule with an unknown PostgreSQL version, so version-gated
-     * statements are not classified.
+     * Creates the rule with an unknown PostgreSQL version and no configured
+     * committing procedures.
      */
     public RunInTransactionRequiredRule() {
-        this(null);
+        this(null, Set.of());
     }
 
     /**
-     * Creates the rule.
+     * Creates the rule with no configured committing procedures.
      *
      * @param pgVersion the PostgreSQL major version for version-gated statements,
      *                  or null when unknown
      */
     public RunInTransactionRequiredRule(Integer pgVersion) {
+        this(pgVersion, Set.of());
+    }
+
+    /**
+     * Creates the rule.
+     *
+     * @param pgVersion            the PostgreSQL major version for version-gated
+     *                             statements, or null when unknown
+     * @param committingProcedures glob patterns for committing {@code CALL}s
+     */
+    public RunInTransactionRequiredRule(Integer pgVersion, Set<String> committingProcedures) {
         this.pgVersion = pgVersion;
+        this.committingProcedures = Set.copyOf(committingProcedures);
     }
 
     @Override
@@ -68,12 +82,13 @@ public final class RunInTransactionRequiredRule implements Rule {
     }
 
     private void collect(List<SqlUnit> units, List<Violation> violations) {
+        TransactionForbiddenClassifier.State state = new TransactionForbiddenClassifier.State();
         for (SqlUnit unit : units) {
             if (!RuleSupport.appliesToPostgres(unit)) {
                 continue;
             }
             for (Classification classification : TransactionForbiddenClassifier.classify(
-                    unit.tokens(), unit.commands(), pgVersion)) {
+                    unit.tokens(), unit.commands(), pgVersion, committingProcedures, state)) {
                 Token token = RuleSupport.firstToken(unit, classification.statement());
                 String statement = RuleSupport.display(classification.family());
                 violations.add(new Violation(

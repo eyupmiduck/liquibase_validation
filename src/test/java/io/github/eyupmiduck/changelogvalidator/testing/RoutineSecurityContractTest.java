@@ -41,7 +41,8 @@ class RoutineSecurityContractTest extends RoutineSecurityContract {
             statement.execute("CREATE FUNCTION " + SCHEMA + ".catalog_pinned() RETURNS integer"
                     + " LANGUAGE sql SET search_path = pg_catalog AS 'SELECT 1'");
             statement.execute("CREATE PROCEDURE " + SCHEMA + ".safe_proc() LANGUAGE plpgsql"
-                    + " SECURITY DEFINER SET search_path = pg_catalog AS $$ BEGIN NULL; END; $$");
+                    + " SECURITY DEFINER SET search_path = pg_catalog, pg_temp"
+                    + " AS $$ BEGIN NULL; END; $$");
         }
     }
 

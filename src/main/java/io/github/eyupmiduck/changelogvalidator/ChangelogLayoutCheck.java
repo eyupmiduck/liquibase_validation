@@ -9,7 +9,6 @@ import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -278,7 +277,7 @@ public final class ChangelogLayoutCheck {
     }
 
     static List<Declaration> declarations(Path file) throws IOException {
-        List<Token> tokens = SqlLexer.tokenize(Files.readString(file)).stream()
+        List<Token> tokens = SqlLexer.tokenize(SqlTextFiles.readUtf8(file)).stream()
                 .filter(token -> !token.isTrivia())
                 .toList();
         for (Token token : tokens) {

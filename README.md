@@ -49,8 +49,8 @@ analyse PL/pgSQL routines with the `plpgsql_check` extension.
   [tokenizer](#tokenizer) sections.
 - `io.github.eyupmiduck.changelogvalidator.testing` — shared test support,
   published under the `tests` classifier: a Testcontainers `PostgresTestBase`
-  (shared container, migrated template database, per-class clone, introspection
-  and SQLSTATE helpers, and a `ProjectProfile` carrying the
+  (one container per image, a migrated template per configuration, per-class
+  clone, introspection and SQLSTATE helpers, and a `ProjectProfile` carrying the
   database/changelog `Configuration` plus the managed and routine schemas,
   caller role and rollback directories), a classpath `ChangelogTestSupport`,
   `TestResources`, the `ChangelogAssertions`/`RoutineAssertions` helpers,
@@ -74,9 +74,16 @@ Before a rule runs, the SQL is normalised the way Liquibase would execute it:
 transformations are applied (honouring `applyToRollback` and the `dbms` filter),
 and the structured DDL change types are rendered to SQL (`createTable`,
 `createIndex`, `dropIndex`, `addColumn`, `dropColumn`, `renameColumn`,
-`modifyDataType`, the not-null/default changes, the constraint changes and the
-sequence changes). The limits of this normalisation are recorded in
+`modifyDataType`, the not-null/default changes, the constraint changes, the
+sequence changes, and the remaining table/view rename and drop changes). The
+limits of this normalisation are recorded in
 [docs/adr/0003-sql-normalisation.md](docs/adr/0003-sql-normalisation.md).
+
+Formatted-SQL markers and directives tolerate whitespace after `--` (for
+example `-- changeset a:1` and `-- rollback DROP TABLE t`), matching Liquibase.
+SQL files are decoded as UTF-8 with a leading BOM stripped; a non-UTF-8
+`encoding` attribute on `sqlFile`/`createProcedure` is rejected rather than
+ignored.
 
 The graph may be XML or a Liquibase formatted SQL changelog. A `.sql` file
 included through `<include>` (or used as the master) is read from its
@@ -89,13 +96,18 @@ directory in alphabetical path order, with `endsWithFilter`,
 found by `includeAll` is one raw change, while a file with the formatted-SQL
 marker is parsed as a changelog. Unsupported directives (`--ignoreLines`, `--include`, `--includeAll`,
 `--rollbackSqlFile`) and
-attributes fail with a diagnostic rather than being ignored.
+attributes fail with a diagnostic rather than being ignored. Formatted-SQL
+attributes use `name:value` (not `=`) and booleans must be unquoted `true` or
+`false`; other spellings are rejected rather than silently flipping a
+transactional or ignore setting.
 
-Statement splitting supports the default `;`, a word delimiter such as `GO`, an
-operator delimiter such as `/` when it is alone on its line, and a dollar-quote
-delimiter such as `$$` or `$body$` on a line of its own. When a source sets
-`splitStatements="false"`, the rules still analyse its commands separately so a
-forbidden statement cannot hide behind another command.
+Statement splitting follows Liquibase: an absent `endDelimiter` splits on `;`
+and on a line containing only `GO` or `/`, and does not split inside a
+`BEGIN ... END` body such as `BEGIN ATOMIC`. An explicit delimiter replaces that
+default (`GO`, `/` alone on its line, or a dollar-quote delimiter such as `$$`
+or `$body$` on a line of its own). When a source sets `splitStatements="false"`,
+the rules still analyse its commands separately so a forbidden statement cannot
+hide behind another command.
 
 Run it with the executable jar (published to GitHub Packages as the `cli`
 classifier alongside the library), or from the library API:
@@ -119,8 +131,11 @@ liquibase-linter --changelog-root src/main/resources/db/changelog --reporter sar
 | `-h, --help`               |                                   | print usage and exit                            |
 
 The master may be an XML changelog or a Liquibase formatted SQL changelog. The
-graph follows `<include>`, `<includeAll>` and formatted SQL changesets; an
-unformatted SQL file found by `<includeAll>` is one raw change.
+graph follows `<include>`, `<includeAll>` (including `endsWithFilter`, `minDepth`,
+`maxDepth` and `errorIfMissingOrEmpty`; class-based filters and comparators are
+rejected), includes nested in `<modifyChangeSets>` (`runWith="jdbc"` is accepted;
+native executors and unsupported modifiers are rejected), and formatted SQL
+changesets; an unformatted SQL file found by `<includeAll>` is one raw change.
 
 `--list-rules` prints a table of every rule's id, kind, default severity and
 default state. With `--reporter json` it prints the same metadata plus each
@@ -149,34 +164,35 @@ the rule metadata; `RuleDocumentationTest` fails when it drifts.
 
 <!-- rule-metadata:start -->
 
-| Rule                                                                              | Severity | Default | What it detects                                                                                            |
-|-----------------------------------------------------------------------------------|----------|---------|------------------------------------------------------------------------------------------------------------|
-| [`changeset-run-in-transaction-required`](#changeset-run-in-transaction-required) | error    | on      | a transaction-forbidden statement in a changeset without `runInTransaction="false"`                        |
-| [`changeset-single-statement`](#changeset-single-statement)                       | error    | on      | a transaction-forbidden statement that is not the only statement in a `runInTransaction="false"` changeset |
-| [`changeset-prefer-single-statement`](#changeset-prefer-single-statement)         | warning  | opt-in  | several statements in a `runInTransaction="false"` changeset                                               |
-| [`require-concurrent-index-creation`](#require-concurrent-index-creation)         | warning  | opt-in  | a `CREATE [UNIQUE] INDEX` on a table not created in the same changeset                                     |
-| [`require-concurrent-index-deletion`](#require-concurrent-index-deletion)         | warning  | opt-in  | a `DROP INDEX`                                                                                             |
-| [`changeset-rollback-required`](#changeset-rollback-required)                     | warning  | opt-in  | a changeset with no `<rollback>`                                                                           |
-| [`changeset-rollback-parity`](#changeset-rollback-parity)                         | warning  | opt-in  | a rollback with far fewer statements than the forward SQL                                                  |
-| [`routine-dynamic-sql`](#routine-dynamic-sql)                                     | info     | opt-in  | a routine body that uses `EXECUTE`                                                                         |
-| [`routine-select-star`](#routine-select-star)                                     | error    | on      | `SELECT *`, `alias.*` or `table.*` in a routine body                                                       |
-| [`routine-transaction-control`](#routine-transaction-control)                     | error    | on      | `COMMIT` or `ROLLBACK` in a function body                                                                  |
-| [`routine-argument-naming`](#routine-argument-naming)                             | error    | on      | a routine parameter or local without its `i_`/`o_`/`io_`/`l_` prefix                                       |
-| [`block-raw-alter-table`](#block-raw-alter-table)                                 | error    | on      | a raw `ALTER TABLE` in changelog SQL                                                                       |
-| [`require-dbms-postgresql`](#require-dbms-postgresql)                             | error    | on      | PostgreSQL-only SQL in a changeset without a `dbms="postgresql"` gate                                      |
-| [`routine-run-on-change-required`](#routine-run-on-change-required)               | error    | on      | a routine changeset without `runOnChange="true"`                                                           |
-| [`trigger-create-or-replace`](#trigger-create-or-replace)                         | error    | on 14+  | a `CREATE TRIGGER` without `OR REPLACE`                                                                    |
-| [`require-not-valid-constraint`](#require-not-valid-constraint)                   | warning  | opt-in  | a validating `CHECK`/`FOREIGN KEY` added to an existing table without `NOT VALID`                          |
-| [`require-if-exists-on-drop`](#require-if-exists-on-drop)                         | warning  | opt-in  | a supported `DROP` without `IF EXISTS`                                                                     |
-| [`changeset-author-required`](#changeset-author-required)                         | error    | on      | a changeset without a non-blank `author`                                                                   |
-| [`changeset-file-name-matches-id`](#changeset-file-name-matches-id)               | error    | on      | a numbered changeset whose SQL or rollback path does not match its id                                      |
-| [`changeset-id-unique`](#changeset-id-unique)                                     | error    | on      | a duplicate changeset id/author/file identity (whole-graph rule)                                           |
-| [`project-duplicate-object`](#project-duplicate-object)                           | warning  | opt-in  | a table, index, column or constraint name declared twice                                                   |
-| [`project-foreign-key-target`](#project-foreign-key-target)                       | warning  | opt-in  | a foreign key whose referenced table is never created                                                      |
-| [`project-unvalidated-constraint`](#project-unvalidated-constraint)               | warning  | opt-in  | a `NOT VALID` constraint that is never validated                                                           |
-| [`project-ordering`](#project-ordering)                                           | warning  | opt-in  | a table used in a changeset that creates it later                                                          |
-| [`project-conflicting-comment`](#project-conflicting-comment)                     | warning  | opt-in  | an object commented twice, with the same or different text                                                 |
-| [`project-unregistered-routine`](#project-unregistered-routine)                   | warning  | opt-in  | a routine SQL file no changeset references                                                                 |
+| Rule                                                                              | Severity | Default | What it detects                                                                                                                                    |
+|-----------------------------------------------------------------------------------|----------|---------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| [`changeset-run-in-transaction-required`](#changeset-run-in-transaction-required) | error    | on      | a transaction-forbidden statement in a changeset without `runInTransaction="false"`                                                                |
+| [`changeset-single-statement`](#changeset-single-statement)                       | error    | on      | a transaction-forbidden statement that is not the only statement in a `runInTransaction="false"` changeset                                         |
+| [`changeset-prefer-single-statement`](#changeset-prefer-single-statement)         | warning  | opt-in  | several statements in a `runInTransaction="false"` changeset                                                                                       |
+| [`require-concurrent-index-creation`](#require-concurrent-index-creation)         | warning  | opt-in  | a `CREATE [UNIQUE] INDEX` on a table not created in the same changeset, or an `ALTER TABLE ... ADD UNIQUE`/`ADD PRIMARY KEY` without `USING INDEX` |
+| [`require-concurrent-index-deletion`](#require-concurrent-index-deletion)         | warning  | opt-in  | a `DROP INDEX`                                                                                                                                     |
+| [`changeset-rollback-required`](#changeset-rollback-required)                     | warning  | opt-in  | a changeset with no `<rollback>`                                                                                                                   |
+| [`changeset-rollback-parity`](#changeset-rollback-parity)                         | warning  | opt-in  | a rollback with far fewer statements than the forward SQL                                                                                          |
+| [`routine-dynamic-sql`](#routine-dynamic-sql)                                     | info     | opt-in  | a routine body that uses `EXECUTE`                                                                                                                 |
+| [`routine-select-star`](#routine-select-star)                                     | error    | on      | `SELECT *`, `alias.*` or `table.*` in a routine body                                                                                               |
+| [`routine-transaction-control`](#routine-transaction-control)                     | error    | on      | `COMMIT` or `ROLLBACK` in a function body                                                                                                          |
+| [`routine-argument-naming`](#routine-argument-naming)                             | error    | on      | a routine parameter or local without its `i_`/`o_`/`io_`/`l_` prefix                                                                               |
+| [`block-raw-alter-table`](#block-raw-alter-table)                                 | error    | on      | a raw `ALTER TABLE` in changelog SQL                                                                                                               |
+| [`require-dbms-postgresql`](#require-dbms-postgresql)                             | error    | on      | PostgreSQL-only SQL in a changeset without a `dbms="postgresql"` gate                                                                              |
+| [`routine-run-on-change-required`](#routine-run-on-change-required)               | error    | on      | a routine changeset without `runOnChange="true"`                                                                                                   |
+| [`trigger-create-or-replace`](#trigger-create-or-replace)                         | error    | on 14+  | a `CREATE TRIGGER` without `OR REPLACE`                                                                                                            |
+| [`require-not-valid-constraint`](#require-not-valid-constraint)                   | warning  | opt-in  | a validating `CHECK`/`FOREIGN KEY` added to an existing table without `NOT VALID`                                                                  |
+| [`require-if-exists-on-drop`](#require-if-exists-on-drop)                         | warning  | opt-in  | a supported `DROP` without `IF EXISTS`                                                                                                             |
+| [`changeset-author-required`](#changeset-author-required)                         | error    | on      | a changeset without a non-blank `author`                                                                                                           |
+| [`changeset-file-name-matches-id`](#changeset-file-name-matches-id)               | error    | on      | a numbered changeset whose SQL or rollback path does not match its id                                                                              |
+| [`sql-lex-error`](#sql-lex-error)                                                 | error    | on      | SQL input the lexer could not classify                                                                                                             |
+| [`changeset-id-unique`](#changeset-id-unique)                                     | error    | on      | a duplicate changeset id/author/file identity (whole-graph rule)                                                                                   |
+| [`project-duplicate-object`](#project-duplicate-object)                           | warning  | opt-in  | a table, index, column or constraint name declared twice                                                                                           |
+| [`project-foreign-key-target`](#project-foreign-key-target)                       | warning  | opt-in  | a foreign key whose referenced table is never created                                                                                              |
+| [`project-unvalidated-constraint`](#project-unvalidated-constraint)               | warning  | opt-in  | a `NOT VALID` constraint that is never validated                                                                                                   |
+| [`project-ordering`](#project-ordering)                                           | warning  | opt-in  | a table used in a changeset that creates it later                                                                                                  |
+| [`project-conflicting-comment`](#project-conflicting-comment)                     | warning  | opt-in  | an object commented twice, with the same or different text                                                                                         |
+| [`project-unregistered-routine`](#project-unregistered-routine)                   | warning  | opt-in  | a routine SQL file no changeset references                                                                                                         |
 
 <!-- rule-metadata:end -->
 
@@ -204,8 +220,15 @@ reports a transaction-forbidden statement (`CREATE [UNIQUE] INDEX CONCURRENTLY`,
 `DROP INDEX CONCURRENTLY`, `REINDEX ... CONCURRENTLY`, `REINDEX
 SCHEMA`/`DATABASE`/`SYSTEM`, `ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY`,
 `VACUUM`, `CREATE`/`DROP DATABASE`, `CREATE`/`DROP TABLESPACE`, `ALTER SYSTEM`,
-and, before PostgreSQL 12, `ALTER TYPE ... ADD VALUE`) unless the changeset sets
-`runInTransaction="false"`. It checks forward and rollback SQL.
+bare `CLUSTER`, `ALTER DATABASE ... SET TABLESPACE`, `DISCARD ALL`,
+`COMMIT`/`ROLLBACK PREPARED`, replication commands (`CREATE`/`DROP SUBSCRIPTION`,
+`ALTER SUBSCRIPTION ... REFRESH PUBLICATION` and publication changes with
+refresh), a configured committing `CALL` procedure, and, before PostgreSQL 12,
+`ALTER TYPE ... ADD VALUE`) unless the changeset sets
+`runInTransaction="false"`. It checks forward and rollback SQL. The
+`committingProcedures` option (glob patterns such as `ddl_utils.ensure_*`) can
+be set on any of the three classifier rules and applies to both this rule and
+`changeset-single-statement`.
 
 ```xml
 <!-- Reported: CREATE INDEX CONCURRENTLY cannot run inside a transaction. -->
@@ -254,8 +277,10 @@ include:
 
 Adapted from Squawk. A plain `CREATE INDEX` holds a lock that blocks writes for
 the whole build; `CONCURRENTLY` avoids it. The rule reports a `CREATE [UNIQUE]
-INDEX` whose table is not created in the same changeset (a fresh schema may build
-its indexes non-concurrently). It is a token-level heuristic: qualified and
+INDEX` and `ALTER TABLE ... ADD UNIQUE`/`ADD PRIMARY KEY` without `USING INDEX`
+whose table is not created by a plain `CREATE TABLE` in the same changeset (a
+fresh schema may build its indexes non-concurrently; `CREATE TABLE IF NOT EXISTS`
+does not prove the table is fresh). It is a token-level heuristic: qualified and
 unqualified table references are not reconciled. It is a warning and opt-in.
 
 ```xml
@@ -280,8 +305,11 @@ requires an explicit `<rollback>`, including for structured change types that
 Liquibase can invert automatically, so an empty `<rollback/>` accepts a change
 that needs no reversal. It is accepted when a `<rollback>` block is present (including an empty one, or
 `<rollback changeSetId="..."/>` that references
-another changeset) and when the changeset is `runOnChange` with a stored-routine
-body (re-running the body replaces it). It is a warning and opt-in.
+another changeset) and when the changeset is `runOnChange` and its PostgreSQL
+statements are solely routine definitions (`CREATE`/`ALTER` `FUNCTION` or
+`PROCEDURE`, or `COMMENT ON` one); re-running replaces the routine, while a
+top-level DDL statement in the same routine file is not exempt. It is a warning
+and opt-in.
 
 ```xml
 <!-- Reported: no rollback. -->
@@ -305,8 +333,10 @@ a warning and opt-in.
 A PL/pgSQL body that uses `EXECUTE` assembles SQL at runtime, so the token rules
 cannot see the statements it runs. This rule reports such a routine body so the
 linter does not imply the changeset is clean; it complements `plpgsql_check`
-(which analyses the static body, not the dynamic string). It only fires on
-routine bodies, is informational and opt-in.
+(which analyses the static body, not the dynamic string). It fires on routine
+bodies declared by `<createProcedure>`/`<createFunction>` and by `CREATE
+FUNCTION`/`CREATE PROCEDURE` in `<sql>` or `<sqlFile>`; it is informational and
+opt-in.
 
 The rule extracts and re-lexes the dollar-quoted body, so an `EXECUTE` in a
 comment or a string literal is not reported. A known dynamic-SQL boundary can be
@@ -375,8 +405,11 @@ declaration's named parameters and the locals a PL/pgSQL body declares in a
 `DECLARE` block or as a `FOR` loop target. It is an error and on by default.
 
 Unnamed parameters (`integer`, `double precision`) and SQL-language bodies have
-no names to check. A name in a comment or a string is ignored, and
-`SELECT ... FOR UPDATE` is not mistaken for a loop declaration.
+no local names to check. `RETURNS TABLE` columns are OUT parameters and must use
+the `o_` prefix. Parameters are parsed from the declaration header for
+dollar-quoted, single-quoted, `BEGIN ATOMIC` and `RETURN` bodies alike. A name in
+a comment or a string is ignored, and `SELECT ... FOR UPDATE` is not mistaken for
+a loop declaration.
 
 ```sql
 -- Reported: the parameter and the local lack their prefixes.
@@ -412,10 +445,13 @@ operation.
 
 Forward and rollback SQL are both checked, because a raw rollback `ALTER TABLE`
 takes the same lock. The structured change types that render to `ALTER TABLE`
-(for example `<addColumn>`, `<dropColumn>` and `<modifyDataType>`) are reported
-too, so a structured change cannot hide one. A stored-routine body is the
-helper's own implementation rather than a caller's raw statement, so it is
-exempt. The rule is an error and on by default. A project whose changelog
+(for example `<addColumn>`, `<dropColumn>`, `<modifyDataType>`, `<renameTable>`,
+`<dropForeignKeyConstraint>` and `<dropUniqueConstraint>`) are reported too, so a
+structured change cannot hide one. The dollar-quoted body of a stored routine
+is opaque and not scanned as a caller's raw statement, while top-level
+statements beside a routine declaration in a routine file are still checked.
+SQL inside an anonymous `DO $$ ... $$` block is re-lexed and checked too. The
+rule is an error and on by default. A project whose changelog
 genuinely needs a raw `ALTER TABLE` accepts it with a whitelist entry.
 
 ```xml
@@ -468,9 +504,10 @@ a false negative — and an error on by default.
 
 A stored-routine body is a living definition, so Liquibase must re-apply the
 changeset when the file changes. Without `runOnChange`, the database silently
-keeps the old body. The rule reports a changeset with a PostgreSQL routine source (`createProcedure`/`createFunction`)
-that is not `runOnChange="true"`. It is an
-error and on by default.
+keeps the old body. The rule reports a changeset with a PostgreSQL routine
+declaration (from `createProcedure`/`createFunction`, or from `CREATE
+FUNCTION`/`CREATE PROCEDURE` in `<sql>` or `<sqlFile>`) that is not
+`runOnChange="true"`. It is an error and on by default.
 
 ```xml
 <!-- Reported. -->
@@ -491,8 +528,8 @@ error and on by default.
 A plain `CREATE TRIGGER` cannot be re-applied after a body change. The rule
 reports it and points at `CREATE OR REPLACE TRIGGER` (PostgreSQL 14+), in forward
 and rollback SQL. It is an error and on by default on PostgreSQL 14+; below 14 it
-is opt-in and reports nothing. The constraint-trigger form
-`CREATE [OR REPLACE] CONSTRAINT TRIGGER` is recognised too.
+is opt-in and reports nothing. Constraint triggers are skipped because
+PostgreSQL does not support `CREATE OR REPLACE CONSTRAINT TRIGGER`.
 
 ```xml
 <!-- Reported: the body is CREATE TRIGGER ... -->
@@ -526,8 +563,8 @@ Only `CHECK` and `FOREIGN KEY` are checked: PostgreSQL cannot add `UNIQUE`,
 
 A `DROP` without `IF EXISTS` fails when a re-applied or partially rolled-back
 changeset finds the object already gone. The rule reports `DROP TABLE`, `DROP
-FUNCTION`, `DROP PROCEDURE`, `DROP TRIGGER` and `DROP INDEX`, including
-`DROP INDEX CONCURRENTLY`, in forward and rollback SQL. It is a warning and
+VIEW`, `DROP FUNCTION`, `DROP PROCEDURE`, `DROP TRIGGER` and `DROP INDEX`,
+including `DROP INDEX CONCURRENTLY`, in forward and rollback SQL. It is a warning and
 opt-in.
 
 ```sql
@@ -564,6 +601,15 @@ ids have their own path convention and are left to `ChangelogLayoutContract`.
     <sqlFile path="sql_changes/002-create.sql" relativeToChangelogFile="true"/>
 </changeSet>
 ```
+
+#### sql-lex-error
+
+An unterminated string, dollar quote, quoted identifier or block comment, or an
+unclassifiable character, becomes an `ERROR` token in the lexer. One such token
+can swallow the rest of a source, leaving every token rule blind to the
+statements after it. This rule reports that token at its line and column,
+including in re-lexed `DO` block and stored-routine bodies, so a lexing failure
+fails the run instead of looking clean. It is an error and on by default.
 
 #### changeset-id-unique
 
@@ -631,7 +677,9 @@ Reports a `.sql` file under `functions/`, `procedures/` or `triggers/` (or their
 `-rollback` directories) that no changeset's `createProcedure`,
 `createFunction` or `sqlFile` source references. It overlaps with
 `ChangelogSqlFilesContract` and keeps the check available to a project that does
-not adopt the contracts. It is a warning and opt-in.
+not adopt the contracts. It is a warning and opt-in, and it requires a full
+changelog project (as built by the CLI and `ChangelogLinterContract`); enabling
+it over a bare changeset list fails instead of passing vacuously.
 
 ### Configuration
 
@@ -660,10 +708,18 @@ rules:
 | `include`   | opt-in rule ids to turn on                                                                                           |
 | `rules`     | per-rule `severity` override and free-form `options`                                                                 |
 
-The only option today is `routine-dynamic-sql`'s `allowedRoutines` (a list of
-`schema.name` routines that may build SQL dynamically). Unknown keys, an unknown
-rule id, and a malformed value fail fast, so a typo cannot silently disable a
-rule.
+Rule options include `routine-dynamic-sql`'s `allowedRoutines` (a list of
+`schema.name` routines that may build SQL dynamically), the classifier rules'
+`committingProcedures` (glob patterns for `CALL` procedures that commit), and
+the `knownTables` option on `project-foreign-key-target` and `project-ordering`.
+Unknown keys, an unknown rule id, and a malformed value fail fast, so a typo
+cannot silently disable a rule. An included opt-in rule runs at its default
+severity unless overridden under `rules`; if its effective severity is below
+`failOn`, the CLI warns and `ChangelogLinterContract` fails that the included
+rule does not gate the verify run. Set the rule to `error` or lower `failOn` to
+make it gate. An explicit `--config` path that does not exist fails with exit `2`; only
+the implicit default path falls back to the built-in defaults when absent. The
+shared `ChangelogLinterContract` likewise requires its `configFile()` to exist.
 
 A finding can be accepted with a per-module `.liquibase-linter-whitelist.yml`
 (the CLI's `--whitelist`; a missing file accepts nothing):
@@ -678,11 +734,12 @@ A finding can be accepted with a per-module `.liquibase-linter-whitelist.yml`
     statement list is single after Liquibase splitting. See PR #123.
 ```
 
-Each selector (a rule id, a path suffix of the finding's file, a changeset id,
-or the offending statement's label) is optional and matches any value when
-omitted, but an entry must set at least one. Matching is fail-closed: a finding
-no entry accepts is reported, an entry that matches no finding is stale and
-fails the run, and a finding that matches more than one entry is rejected.
+An entry must set `rule` plus `changeset` or `file`; a single-selector catch-all
+is rejected at load time. The optional `statement` selector narrows further, and
+omitted fields match any value. The `file` selector matches a path suffix.
+Matching is fail-closed: a finding no entry accepts is reported, an entry that
+matches no finding is stale and fails the run, and a finding that matches more
+than one entry is rejected.
 
 #### Updating the whitelist
 
@@ -708,23 +765,23 @@ A changeset can suppress findings with a line comment in its forward or rollback
 SQL (including a routine body), instead of adding a whitelist entry:
 
 ```sql
--- liquibase-linter:ignore reason=accepted for this test
+-- liquibase-linter:ignore changeset-run-in-transaction-required reason=accepted for this test
 CREATE INDEX CONCURRENTLY idx ON t (c);
 ```
 
-The directive applies to the whole changeset. It can name one or more rule ids (comma or whitespace separated); without
-a rule id it suppresses every rule:
+The directive names one or more explicit rule ids (comma or whitespace separated)
+before `reason=`; blanket `*` and rule-less suppressions are rejected. It applies
+only to the statement and direction (forward or rollback) it precedes; a
+rollback suppression cannot hide a forward finding. A named rule id must be a
+registered rule and an unused suppression is reported as stale and fails the run.
+Both `-- liquibase-linter:ignore` and `--liquibase-linter:ignore` are accepted.
 
-```sql
--- liquibase-linter:ignore changeset-run-in-transaction-required reason=...
-```
-
-The `reason=` value is required and non-empty, and a named rule id must be a
-registered rule. A malformed suppression fails the run (exit `2`) rather than
-silently hiding a finding. A file-level project-analysis finding (one with no
-changeset) cannot be suppressed this way; use a whitelist entry for it.
-Suppressions are scanned when the run loads SQL; a project-rules-only run still
-does not read SQL files, so it does not apply inline suppressions.
+The `reason=` value is required and non-empty. A malformed suppression fails the
+run (exit `2`) rather than silently hiding a finding. A file-level
+project-analysis finding (one with no changeset) cannot be suppressed this way;
+use a whitelist entry for it. Suppressions are scanned when the run loads SQL; a
+project-rules-only run still does not read SQL files, so it does not apply inline
+suppressions.
 
 ### Tokenizer
 
@@ -760,7 +817,8 @@ tokenizer (see [docs/adr/0001-sql-lexer-approach.md](docs/adr/0001-sql-lexer-app
 
 `--reporter sarif` writes a SARIF v2.1.0 document (tool name `liquibase-linter`,
 one rule per finding rule id with its default level, and a result with the
-mapped level, message/markdown and file/line/column location). A test validates
+mapped level, message/markdown and file/line/column location; external files use
+`file:` URIs and columns are declared as Unicode code points). A test validates
 the document against the SARIF 2.1.0 schema under
 `src/test/resources/sarif/sarif-2.1.0.json`, so it cannot drift from the format
 GitHub code scanning consumes.
@@ -912,9 +970,13 @@ real reference is stale and fails.
 The check reads routine bodies and signatures from the catalog and looks for
 `schema.object` references. A name in a comment or a string is not a reference,
 and dynamic SQL inside a dollar-quoted body is opaque, so the check sees
-statically written qualified references only. Extension-owned routines are
-excluded. The contract is non-vacuous: every configured schema must contain at
-least one routine, relation or type, so a misspelled schema cannot pass.
+statically written qualified references only. It also follows `pg_depend`:
+triggers, column defaults and types, views, constraints and SQL-standard
+`BEGIN ATOMIC` bodies that depend on a higher-schema object are reported, as is
+a routine whose pinned `search_path` names a higher schema. Extension-owned
+routines are excluded. The contract is non-vacuous: every configured schema must
+contain at least one routine, relation or type, so a misspelled schema cannot
+pass.
 
 ### Catalog comments
 
@@ -941,8 +1003,12 @@ no object was inspected, so a misspelled schema cannot pass.
 `AuditColumnsContract` checks that every base and partitioned table (not a
 partition) in the profile's managed schemas has `created_at` and `updated_at` as
 `timestamptz NOT NULL DEFAULT now()` and an enabled unrestricted
-`BEFORE UPDATE ... FOR EACH ROW` trigger. The contract fails when the schema set
-contains no table, so a misconfigured schema cannot pass.
+`BEFORE UPDATE ... FOR EACH ROW` trigger running an expected trigger function.
+`expectedTriggerFunctions()` defaults to `<schema>.set_updated_at` for each
+audited schema, so an unrelated `UPDATE` trigger (for example an immutability
+trigger) cannot satisfy the convention; override it for another function name,
+or return an empty collection to accept any suitable trigger. The contract fails
+when the schema set contains no table, so a misconfigured schema cannot pass.
 
 Override `probeTables()` with a schema-to-table map to run the behavioral probe
 on a real row: it verifies the trigger refreshes `updated_at` and preserves
@@ -982,6 +1048,10 @@ before its routine READMEs are complete.
 `PrivilegeContract` checks the caller grants and the default-privilege hardening:
 
 - no routine in the profile's routine schemas is executable by `PUBLIC`
+- no managed schema, relation or sequence grants any privilege to `PUBLIC`
+- every non-array type in the managed schemas has an explicit ACL without a
+  `PUBLIC` `USAGE` entry, including enums, composites, domains and table row
+  types
 - the caller role can execute every callable routine (procedures and
   non-trigger functions)
 - every configured `applicationTypes()` entry is not usable by `PUBLIC`, and
@@ -989,8 +1059,11 @@ before its routine READMEs are complete.
 - a routine and an enum type created after the default-privilege changeset do
   not regain `PUBLIC` access (skipped when `defaultPrivilegesExpected()` is
   false)
-- the grant changeset rollback mirrors the forward grants and has no stale
-  revoke or stale `PUBLIC` restore
+- the grant changeset rollback mirrors the forward grants for routines,
+  schemas, types/domains, tables and sequences, and has no stale revoke or stale
+  `PUBLIC` restore; override `restoresPublicRoutineExecuteOnRollback()` to return
+  `false` when database-wide default privileges created the routines already
+  without `PUBLIC` `EXECUTE`, so the rollback must not restore it
 
 `applicationTypes()` is the configured type/domain list and must be non-empty.
 The routine checks fail when the routine schemas contain no routine. The default
@@ -1006,11 +1079,12 @@ different name.
 - only routines listed in `allowedSecurityDefiners()` may be
   `SECURITY DEFINER`; an allow-list entry that is no longer a definer is stale
 - a `SECURITY DEFINER` routine must pin a `search_path` that includes
-  `pg_catalog`
+  `pg_catalog` as an exact element and places `pg_temp` last
 - each routine in `catalogRoutines()` must pin a `search_path` that includes
-  `pg_catalog`
+  `pg_catalog` as an exact element
 - no routine may pin a caller-controlled or mutable path: `$user`, `DEFAULT`
-  and `public` are rejected
+  and `public` are rejected as exact elements (schema names that merely contain
+  those strings are accepted), and empty elements (`""`) are rejected
 - each routine in `expectedProcedures()` must really be a procedure
 
 The contract is non-vacuous. `routineSchemas()` defaults to the profile's
@@ -1028,12 +1102,21 @@ database, rolls every changeset back in reverse order, asserts the managed
 objects are gone or restored to the baseline, and applies the changelog again.
 It compares a `CatalogSnapshot` of `roundTripSchemas()` before the changelog,
 after rollback and after re-apply, so a rollback that leaves an object behind
-fails. The default rollback assertion also checks each managed schema is present
-exactly when it was in the baseline.
+fails. It also applies and rolls back one changeset at a time, comparing the
+catalog after every rollback with the catalog captured before that changeset
+was applied, so a later `DROP SCHEMA ... CASCADE` cannot hide a broken earlier
+rollback. Override `stepWiseRollback()` to `false` only when the changelog
+contains a `runAlways` changeset. The default rollback assertion also checks
+each managed schema is present exactly when it was in the baseline.
 
-`ChangelogReapplyContract` applies the changelog and its fixtures twice; the
-second run must apply no changeset and must not error. It proves that
-`runOnChange`, preconditions and repeatable definitions are safe to re-run.
+`ChangelogReapplyContract` applies the changelog and its fixtures twice. Before
+the second run it marks every applied `runOnChange` changeset as changed, so
+those changesets re-execute exactly as they would after a real edit; the second
+run must not error and must leave the catalog unchanged. The remaining
+changesets must apply nothing. It proves that `runOnChange` definitions,
+preconditions and repeatable changesets are safe to re-run. Override
+`reExecutesRunOnChangeChangesets()` to `false` to check only the recorded no-op
+behavior.
 
 Both contracts read the changelog and fixtures from the project profile. Two
 profile fields cover the awkward cases:
@@ -1070,7 +1153,12 @@ recent published release** of the project's own artifact, then the current
 changelog, to a scratch database in the shared container. Liquibase records the
 same `FILENAME` for a changeset applied from the released jar and from the
 current classpath, so the second run applies only the delta; a changeset that
-was released and then edited fails Liquibase's checksum validation.
+was released and then edited fails Liquibase's checksum validation. A
+`-SNAPSHOT` current version selects its own published release when it exists, so
+the window before the version-bump PR merges does not compare against N-1.
+Downloads require HTTPS (loopback test stubs excepted), verify the registry's
+`.sha1` document before caching, cap the response size, and store a SHA-256
+sidecar so a tampered cached jar is downloaded again.
 
 Extend the shared `UpgradeContract`, supply the coordinates of the project's own
 artifact and the project-specific assertions, and return the project profile from
@@ -1148,14 +1236,17 @@ signature. Both captures are written one file per object under
 `diff -r` and uploaded as a build artifact. The comparison covers
 `managedSchemas()` and can be turned off with `catalogComparisonEnabled()`.
 
-The capture covers schemas, relations (tables, partitioned tables, views,
-materialized views and foreign tables), columns, constraints, indexes,
-sequences, domains, composite/enum/range types, functions and procedures,
-triggers, extensions, ACLs and comments. It deliberately does not cover
-aggregates and window functions, row-level security policies, rules, sequence
-ownership (`OWNED BY`), column storage/compression/statistics, inheritance,
-tablespaces, or user-defined base and multirange types; a difference in one of
-those is not detected by the catalog comparison.
+The capture covers schemas, database, schema and global default privileges,
+relations (tables, partitioned tables, views, materialized views and foreign
+tables) including row-security enablement, force row security and replica
+identity, columns and their ACLs, constraints, indexes, sequences, domains,
+composite/enum/range types and table row types with their ACLs, functions and
+procedures, triggers, row-level security policies, extensions, ACLs and
+comments. It deliberately does not cover aggregates and window functions, rules,
+sequence ownership (`OWNED BY`), column storage/compression/statistics,
+inheritance, tablespaces, user-defined base and multirange types, event
+triggers, publications or database-level grants; a difference in one of those is
+not detected by the catalog comparison.
 
 `CatalogSnapshot` is deliberately a narrow test-support helper for the upgrade
 and round-trip contracts, not a general schema-fingerprint utility. The decision
@@ -1166,19 +1257,26 @@ The test is enabled in `verify`. When a schema is edited in place, disable it,
 cut a normal release as the new baseline, then re-enable it against that release;
 it is not permanently disabled.
 
-When there is no published release below the current version it skips (so a
-project's first release does not break its build), and it can be disabled for an
-offline run with `-Dskip.upgrade-test=true`. See
+When no published release is found (for example a 404 or an empty version
+list), the test fails instead of silently skipping, because a typo in the
+coordinates or a failed publication must not pass. For a project's first release,
+opt out explicitly with `-Dupgrade.expect-previous-release=false` (or override
+`previousReleaseRequired()`). It can be disabled for an offline run with
+`-Dskip.upgrade-test=true`. See
 [docs/adr/0005-previous-release-upgrade-test.md](docs/adr/0005-previous-release-upgrade-test.md).
 
 ## PL/pgSQL static analysis
 
-`PlpgsqlCheck` runs `plpgsql_check_function_tb(..., all_warnings => true)` over
-the routines in the given schemas and matches each finding against an
-allow-list, so a build fails on an unexpected finding or a stale entry. A
-trigger function is analysed through each relation its trigger is attached to;
-an unattached trigger function is skipped, because the analyser needs a trigger
-relation to resolve `NEW`/`OLD`.
+`PlpgsqlCheck` runs `plpgsql_check_function_tb(...,
+all_warnings => true, use_incomment_options => false)` over the routines in the
+given schemas and matches each finding against an allow-list, so a build fails
+on an unexpected finding or a stale entry. The in-body `@plpgsql_check_options`
+comment cannot suppress a finding, and a `plpgsql_check_pragma` call is reported
+instead of letting a routine mute the analyser. A trigger function is analysed
+through each relation its trigger is attached to; an unattached trigger function
+is reported (with an error finding that can be allow-listed) because the
+analyser needs a trigger relation to resolve `NEW`/`OLD` and otherwise the
+function would silently escape the check.
 
 ```java
 try(InputStream in = getClass().getClassLoader()
@@ -1234,11 +1332,15 @@ An empty table has no row to probe, so the result is empty.
 ## Releasing
 
 1. Bump `<version>` in `pom.xml` (no `-SNAPSHOT` suffix).
-2. Merge to `main`.
+2. Merge to `main` and wait for the `build` check on that commit to pass.
 3. Push a matching tag, e.g. `git tag v1.1.0 && git push origin v1.1.0`.
 
-The `Publish` workflow fails if the tag does not equal `v` + the POM version.
-Consumer POMs must then be updated to the new version explicitly.
+The `Publish` workflow fails if the tag does not equal `v` + the POM version,
+if the tag commit is not an ancestor of `origin/main`, or if the commit's
+`build` check is not green. It verifies the release without write credentials,
+publishes the SBOM as a workflow artifact, then deploys from a separate
+`packages: write` job. Consumer POMs must then be updated to the new version
+explicitly.
 
 ## Building
 

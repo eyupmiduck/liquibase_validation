@@ -1,9 +1,16 @@
 package io.github.eyupmiduck.changelogvalidator.testing;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.engine.JupiterTestEngine;
+import org.junit.platform.engine.TestExecutionResult;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.testkit.engine.EngineExecutionResults;
+import org.junit.platform.testkit.engine.EngineTestKit;
+
+import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Runs the shared {@link ChangelogRoundTripContract} against the library's
@@ -15,6 +22,29 @@ class ChangelogRoundTripContractTest extends ChangelogRoundTripContract {
     @Override
     protected ProjectProfile projectProfile() {
         return RehearsalFixture.PROFILE;
+    }
+
+    /**
+     * A constraint rollback that does nothing is caught even though a later
+     * {@code DROP SCHEMA ... CASCADE} makes the final catalog match the baseline.
+     */
+    @Test
+    void stepWiseRollbackReportsAChangesetMaskedByCascade() {
+        EngineExecutionResults results = EngineTestKit.engine(new JupiterTestEngine())
+                .selectors(DiscoverySelectors.selectClass(StepWiseMaskedRollbackFixture.class))
+                .execute();
+
+        assertEquals(1, results.testEvents().failed().count(),
+                () -> "the broken fixture should fail exactly one contract test; failed containers: "
+                        + results.containerEvents().failed().count());
+        List<Throwable> failures = results.testEvents().failed()
+                .map(event -> event.getRequiredPayload(TestExecutionResult.class))
+                .map(result -> result.getThrowable().orElseThrow())
+                .toList();
+        assertTrue(failures.getFirst().getMessage().contains("003-add-constraint"),
+                failures.getFirst().getMessage());
+        assertTrue(failures.getFirst().getMessage().contains("constraint/stepwise_app.items.items_id_positive"),
+                failures.getFirst().getMessage());
     }
 
     /**

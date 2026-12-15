@@ -39,8 +39,7 @@ public final class ChangelogIncludes {
     private static final Set<String> CHANGELOG_EXTENSIONS = Set.of(".xml", ".sql", ".yaml", ".yml", ".json");
     private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(".xml", ".sql");
     private static final Set<String> REJECTED_ATTRIBUTES =
-            Set.of("filter", "resourceComparator", "logicalFilePath", "ignore");
-    private static final String FORMATTED_SQL_MARKER = "--liquibase formatted sql";
+            Set.of("filter", "resourceComparator", "resourceFilter", "logicalFilePath", "ignore");
 
     private ChangelogIncludes() {
     }
@@ -203,14 +202,13 @@ public final class ChangelogIncludes {
         try (var reader = new BufferedReader(new InputStreamReader(Files.newInputStream(file), decoder))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                String stripped = line.strip();
-                if (stripped.startsWith("\uFEFF")) {
-                    stripped = stripped.substring(1).strip();
+                if (line.startsWith("\uFEFF")) {
+                    line = line.substring(1);
                 }
-                if (stripped.isEmpty()) {
+                if (line.isBlank()) {
                     continue;
                 }
-                return stripped.equalsIgnoreCase(FORMATTED_SQL_MARKER);
+                return FormattedSqlDirectives.isMarker(line);
             }
         }
         return false;

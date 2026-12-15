@@ -68,6 +68,18 @@ class RequireConcurrentIndexDeletionRuleTest {
     }
 
     /**
+     * A plain {@code DROP INDEX} inside an anonymous {@code DO} block is
+     * reported, while the concurrent form is accepted.
+     */
+    @Test
+    void reportsIndexDropsInsideDoBlocks() {
+        assertEquals(1, new RequireConcurrentIndexDeletionRule()
+                .check(RuleTestSupport.context("DO $$ BEGIN DROP INDEX idx; END $$;")).size());
+        assertTrue(new RequireConcurrentIndexDeletionRule()
+                .check(RuleTestSupport.context("DO $$ BEGIN DROP INDEX CONCURRENTLY idx; END $$;")).isEmpty());
+    }
+
+    /**
      * A plain {@code DROP INDEX} in rollback SQL is reported too.
      */
     @Test

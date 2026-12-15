@@ -122,6 +122,39 @@ class FormattedSqlChangelogTest {
     }
 
     /**
+     * Liquibase allows whitespace between {@code --} and a directive word; a
+     * spaced changeset directive still starts a new changeset instead of
+     * merging into the previous one, and a spaced rollback is recognised.
+     */
+    @Test
+    void recognisesSpacedChangesetAndRollbackDirectives() throws IOException {
+        List<ChangeSet> changesets = parse("""
+                -- liquibase formatted sql
+                -- changeset a:1 ignore:true
+                SELECT 1;
+                -- changeset a:2
+                CREATE INDEX i ON big (c);
+                -- rollback DROP INDEX i;
+                """);
+
+        assertEquals(1, changesets.size());
+        ChangeSet changeSet = changesets.getFirst();
+        assertEquals("2", changeSet.id());
+        assertTrue(changeSet.sqlSources().getFirst().text().contains("CREATE INDEX i ON big (c)"));
+        assertTrue(changeSet.rollbackDefined());
+        assertTrue(changeSet.rollbackSources().getFirst().text().contains("DROP INDEX i"));
+
+        IOException failure = assertThrows(IOException.class, () -> parse("""
+                -- liquibase formatted sql
+                -- changeset a:1
+                SELECT 1;
+                -- ignoreLines:2
+                SELECT 2;
+                """));
+        assertTrue(failure.getMessage().contains("not supported"), failure.getMessage());
+    }
+
+    /**
      * A SQL file without the formatted-SQL marker is rejected.
      */
     @Test
@@ -251,35 +284,78 @@ class FormattedSqlChangelogTest {
     }
 
     /**
-     * Liquibase-style boolean spellings are honoured for the changeset
-     * attributes, rather than every non-"true" value silently meaning false.
+     * The marker must contain the full {@code liquibase formatted sql} phrase;
+     * looser lookalike comments are ordinary SQL and are rejected.
      */
     @Test
-    void parsesLiquibaseBooleanSpellings() throws IOException {
-        ChangeSet changeSet = parse("""
-                --liquibase formatted sql
-                --changeset a:1 runInTransaction:yes splitStatements:1 stripComments:on
-                SELECT 1;
-                """).getFirst();
-
-        assertTrue(changeSet.runInTransaction());
-        assertTrue(changeSet.sqlSources().getFirst().splitStatements());
-        assertTrue(changeSet.sqlSources().getFirst().stripComments());
+    void rejectsMarkerLookalikesMissingTheSqlWordOrSeparator() {
+        for (String marker : List.of("--liquibase formatted", "--liquibaseformatted sql",
+                "--liquibase formatted sqlish")) {
+            assertThrows(IOException.class, () -> parse(marker + "\n--changeset a:1\nSELECT 1;\n"), marker);
+        }
     }
 
     /**
-     * A malformed boolean attribute fails closed instead of silently becoming
-     * false and changing what SQL the linter analyses.
+     * A Unicode separator after {@code --} is not the whitespace Liquibase's
+     * directive regexes accept, so the line stays an ordinary comment.
      */
     @Test
-    void rejectsAMalformedBooleanAttribute() {
-        IOException failure = assertThrows(IOException.class, () -> parse("""
+    void doesNotTreatUnicodeSeparatorAsDirectiveWhitespace() throws IOException {
+        ChangeSet changeSet = parse("""
                 --liquibase formatted sql
-                --changeset a:1 splitStatements:flase
+                --changeset a:1
                 SELECT 1;
-                """));
-        assertTrue(failure.getMessage().contains("malformed boolean changeset attribute 'splitStatements:flase'"),
-                failure.getMessage());
+                --\u2003changeset a:2
+                SELECT 2;
+                """).getFirst();
+
+        String sql = changeSet.sqlSources().getFirst().text();
+        assertTrue(sql.contains("changeset a:2"), sql);
+        assertEquals(1, parse("""
+                --liquibase formatted sql
+                --changeset a:1
+                SELECT 1;
+                --\u2003changeset a:2
+                SELECT 2;
+                """).size());
+    }
+
+    /**
+     * Formatted SQL booleans accept only unquoted true/false after a colon,
+     * matching Liquibase's case-insensitive Boolean values and failing closed on
+     * XML-style spellings, quoted values and the equals separator.
+     */
+    @Test
+    void acceptsOnlyStrictFormattedSqlBooleans() throws IOException {
+        ChangeSet changeSet = parse("""
+                --liquibase formatted sql
+                --changeset a:1 runInTransaction:false splitStatements:TRUE stripComments:false
+                SELECT 1;
+                """).getFirst();
+
+        assertFalse(changeSet.runInTransaction());
+        assertTrue(changeSet.sqlSources().getFirst().splitStatements());
+        assertFalse(changeSet.sqlSources().getFirst().stripComments());
+
+        for (String attribute : List.of(
+                "runInTransaction:yes",
+                "splitStatements:1",
+                "stripComments:on",
+                "runInTransaction:t",
+                "runInTransaction:y",
+                "runInTransaction:\"false\"",
+                "runInTransaction='false'",
+                "ignore:yes",
+                "runOnChange=yes",
+                "splitStatements:flase")) {
+            IOException failure = assertThrows(IOException.class, () -> parse("""
+                    --liquibase formatted sql
+                    --changeset a:1 %s
+                    SELECT 1;
+                    """.formatted(attribute)), attribute);
+            assertTrue(failure.getMessage().contains("malformed"),
+                    attribute + ": " + failure.getMessage());
+        }
     }
 
     /**

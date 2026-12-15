@@ -2,9 +2,7 @@ package io.github.eyupmiduck.changelogvalidator.testing;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -42,16 +40,27 @@ public abstract class ChangelogRoundTripContract extends ChangelogRehearsalTestB
         Map<String, String> baseline = CatalogSnapshot.capture(rehearsalOwnerConnection(), schemas);
         assertBaseline(baseline);
 
-        List<String> applied = applyChangelogs();
+        List<Step> steps = new ArrayList<>();
+        List<String> applied = applyStepWise(schemas, steps);
         assertFalse(applied.isEmpty(), "the changelog should apply at least one changeset");
         assertApplied(applied);
         Map<String, String> appliedCatalog = CatalogSnapshot.capture(rehearsalOwnerConnection(), schemas);
 
-        List<String> rolledBack = rollbackChangelogs();
-        assertEquals(applied.size(), rolledBack.size(),
-                () -> "every applied changeset should roll back; applied=" + applied + ", rolledBack=" + rolledBack);
-        assertTrue(rolledBack.containsAll(applied),
-                () -> "rollback should undo every applied changeset; applied=" + applied + ", rolledBack=" + rolledBack);
+        if (stepWiseRollback()) {
+            List<String> rolledBack = rollbackStepWise(schemas, steps);
+            assertEquals(applied.size(), rolledBack.size(),
+                    () -> "every applied changeset should roll back; applied=" + applied + ", rolledBack=" + rolledBack);
+            assertTrue(rolledBack.containsAll(applied),
+                    () -> "rollback should undo every applied changeset; applied=" + applied
+                            + ", rolledBack=" + rolledBack);
+        } else {
+            List<String> rolledBack = rollbackChangelogs();
+            assertEquals(applied.size(), rolledBack.size(),
+                    () -> "every applied changeset should roll back; applied=" + applied + ", rolledBack=" + rolledBack);
+            assertTrue(rolledBack.containsAll(applied),
+                    () -> "rollback should undo every applied changeset; applied=" + applied
+                            + ", rolledBack=" + rolledBack);
+        }
 
         Map<String, String> rolledBackCatalog = CatalogSnapshot.capture(rehearsalOwnerConnection(), schemas);
         CatalogSnapshot.assertEquivalent(CatalogSnapshot.compare(baseline, rolledBackCatalog));
@@ -62,6 +71,98 @@ public abstract class ChangelogRoundTripContract extends ChangelogRehearsalTestB
         Map<String, String> reappliedCatalog = CatalogSnapshot.capture(rehearsalOwnerConnection(), schemas);
         CatalogSnapshot.assertEquivalent(CatalogSnapshot.compare(appliedCatalog, reappliedCatalog));
         assertReapplied(appliedCatalog, reappliedCatalog);
+    }
+
+    /**
+     * Returns whether rollback is compared one changeset at a time. When
+     * {@code true} (the default), each changeset is applied individually and
+     * rolled back individually, comparing the catalog after every rollback with
+     * the catalog captured before that changeset was applied. When {@code false},
+     * only the final rolled-back catalog is compared, which a schema-wide
+     * {@code DROP ... CASCADE} can mask. Override to {@code false} only for a
+     * changelog containing a {@code runAlways} changeset, which is always
+     * pending and cannot be stepped.
+     *
+     * @return {@code true} for step-wise comparison
+     */
+    protected boolean stepWiseRollback() {
+        return true;
+    }
+
+    /**
+     * Applies the main and fixture changelogs one changeset at a time,
+     * recording the catalog captured before each changeset.
+     */
+    private List<String> applyStepWise(Collection<String> schemas, List<Step> steps) {
+        List<String> applied = new ArrayList<>();
+        applied.addAll(applyOneByOne(masterResource(), schemas, steps));
+        String fixtures = fixturesResource();
+        if (fixtures != null && !fixtures.isBlank()) {
+            applied.addAll(applyOneByOne(fixtures, schemas, steps));
+        }
+        return List.copyOf(applied);
+    }
+
+    private List<String> applyOneByOne(String resource, Collection<String> schemas, List<Step> steps) {
+        List<String> applied = new ArrayList<>();
+        try (LiquibaseSession session = LiquibaseSession.open(
+                rehearsalOwnerConnection(), trackingSettings(), resource)) {
+            int remaining = session.unrunChangeSets().size();
+            for (int i = 0; i < remaining; i++) {
+                Map<String, String> before = CatalogSnapshot.capture(rehearsalOwnerConnection(), schemas);
+                List<String> executed = session.applyOne();
+                assertEquals(1, executed.size(),
+                        () -> "expected one changeset to apply from " + resource + ", got " + executed);
+                String id = executed.getFirst();
+                assertFalse(applied.contains(id),
+                        () -> "changeset " + id + " applied more than once; a runAlways changeset requires "
+                                + "stepWiseRollback() to be disabled");
+                applied.add(id);
+                steps.add(new Step(id, resource, before));
+            }
+            assertTrue(session.unrunChangeSets().isEmpty(),
+                    () -> "changesets remained unapplied after stepping through " + resource + ": "
+                            + session.unrunChangeSets());
+        }
+        return applied;
+    }
+
+    /**
+     * Rolls back the applied changesets in reverse order and compares the
+     * catalog after each step with the catalog captured before that changeset
+     * was applied.
+     */
+    private List<String> rollbackStepWise(Collection<String> schemas, List<Step> steps) {
+        List<String> rolledBack = new ArrayList<>();
+        Map<String, LiquibaseSession> sessions = new HashMap<>();
+        try {
+            for (int i = steps.size() - 1; i >= 0; i--) {
+                Step step = steps.get(i);
+                LiquibaseSession session = sessions.get(step.resource());
+                if (session == null) {
+                    session = LiquibaseSession.open(
+                            rehearsalOwnerConnection(), trackingSettings(), step.resource());
+                    sessions.put(step.resource(), session);
+                }
+                List<String> undone = session.rollbackOne();
+                assertEquals(List.of(step.id()), undone,
+                        () -> "expected rollback to undo only changeset " + step.id()
+                                + ", got " + undone);
+                rolledBack.add(step.id());
+                Map<String, String> after = CatalogSnapshot.capture(rehearsalOwnerConnection(), schemas);
+                CatalogSnapshot.Report report = CatalogSnapshot.compare(step.before(), after);
+                if (!report.equivalent()) {
+                    throw new AssertionError("rolling back changeset " + step.id()
+                            + " did not restore the catalog captured before it was applied:\n"
+                            + report.describe(20));
+                }
+            }
+        } finally {
+            for (LiquibaseSession session : sessions.values()) {
+                session.close();
+            }
+        }
+        return List.copyOf(rolledBack);
     }
 
     /**
@@ -111,5 +212,11 @@ public abstract class ChangelogRoundTripContract extends ChangelogRehearsalTestB
             assertTrue(reapplied.containsKey("schema/" + schema),
                     () -> "schema " + schema + " should exist after re-applying");
         }
+    }
+
+    /**
+     * One applied changeset and the catalog captured immediately before it ran.
+     */
+    private record Step(String id, String resource, Map<String, String> before) {
     }
 }

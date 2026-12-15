@@ -132,6 +132,21 @@ class AuditColumnsCheckTest {
     }
 
     /**
+     * A malformed expected trigger function name fails fast instead of turning
+     * into a blanket "trigger missing" violation.
+     */
+    @Test
+    void rejectsMalformedExpectedTriggerFunctionNames() {
+        for (String malformed : List.of("set_updated_at", " audited.set_updated_at ",
+                "audited..set_updated_at", ".set_updated_at", "audited.", "\"audited\".set_updated_at")) {
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                    () -> AuditColumnsCheck.findViolations(
+                            connection, List.of("audited"), List.of(malformed)), malformed);
+            assertTrue(failure.getMessage().contains("schema.function"), malformed);
+        }
+    }
+
+    /**
      * A compliant table produces no violations.
      */
     @Test
@@ -234,6 +249,31 @@ class AuditColumnsCheckTest {
                 () -> "statement-level trigger must not count; got: " + problems);
         assertTrue(problems.stream().anyMatch(p -> p.startsWith("unaudited.disabled")),
                 () -> "disabled trigger must not count; got: " + problems);
+    }
+
+    /**
+     * With an expected trigger function configured, an unrelated unrestricted
+     * {@code BEFORE UPDATE} trigger does not satisfy the convention.
+     */
+    @Test
+    void reportsAnUnrelatedTriggerWhenAnExpectedFunctionIsConfigured() throws Exception {
+        execute("CREATE OR REPLACE FUNCTION unaudited.reject_update() RETURNS trigger LANGUAGE plpgsql AS $$"
+                + " BEGIN RAISE EXCEPTION 'immutable'; END; $$");
+        execute("""
+                CREATE TABLE unaudited.immutable (
+                    id integer PRIMARY KEY,
+                    created_at timestamptz NOT NULL DEFAULT now(),
+                    updated_at timestamptz NOT NULL DEFAULT now()
+                )
+                """);
+        execute("CREATE TRIGGER immutable BEFORE UPDATE ON unaudited.immutable"
+                + " FOR EACH ROW EXECUTE FUNCTION unaudited.reject_update()");
+
+        List<String> problems = problems(AuditColumnsCheck.findViolations(
+                connection, List.of("unaudited"), List.of("unaudited.set_updated_at")));
+
+        assertEquals(List.of("unaudited.immutable: no enabled BEFORE UPDATE FOR EACH ROW trigger using "
+                + "unaudited.set_updated_at"), problems);
     }
 
     /**

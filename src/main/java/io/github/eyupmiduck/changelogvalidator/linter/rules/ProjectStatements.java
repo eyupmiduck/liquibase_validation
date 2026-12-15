@@ -4,7 +4,6 @@ import io.github.eyupmiduck.changelogvalidator.linter.ProjectAnalysisRule;
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
-import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 
 import java.util.ArrayList;
@@ -12,8 +11,10 @@ import java.util.List;
 
 /**
  * The forward SQL statements of a project, in execution order, as the token
- * sequence each project-analysis rule inspects. Routine bodies and sources
- * filtered to another database are skipped.
+ * sequence each project-analysis rule inspects. Sources filtered to another
+ * database are skipped; a routine file's top-level statements (including
+ * routine declarations and {@code COMMENT ON}) are included, while the
+ * dollar-quoted routine body is opaque to the token rules.
  */
 final class ProjectStatements {
 
@@ -34,9 +35,6 @@ final class ProjectStatements {
                 continue;
             }
             for (SqlUnit unit : RuleSupport.applicableToPostgres(analyzed.context().forward())) {
-                if (unit.source().kind() == SqlSource.Kind.ROUTINE_BODY) {
-                    continue;
-                }
                 for (SqlStatement statement : unit.commands()) {
                     List<Token> tokens = RuleSupport.nonTriviaWithin(unit.tokens(), statement);
                     if (!tokens.isEmpty()) {

@@ -187,6 +187,28 @@ public abstract class ChangelogRehearsalTestBase extends PostgresTestBase {
     }
 
     /**
+     * Marks every applied {@code runOnChange} changeset in the main and fixture
+     * changelogs as changed, so the next {@link #applyChangelogs()} re-executes
+     * it as a real edit would. The tracking table is committed by each session,
+     * so the following apply, which opens fresh sessions, sees the change.
+     *
+     * @return the {@code runOnChange} changeset ids forced to re-execute
+     */
+    protected List<String> forceRunOnChangeReexecution() {
+        List<String> forced = new ArrayList<>();
+        String fixtures = fixturesResource();
+        if (fixtures != null && !fixtures.isBlank()) {
+            try (LiquibaseSession session = openSession(fixtures)) {
+                forced.addAll(session.forceRunOnChangeReexecution());
+            }
+        }
+        try (LiquibaseSession master = openSession(masterResource())) {
+            forced.addAll(master.forceRunOnChangeReexecution());
+        }
+        return List.copyOf(forced);
+    }
+
+    /**
      * Rolls back the fixture changelog and then the main changelog, returning the
      * changesets that were undone.
      *

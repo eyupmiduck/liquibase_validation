@@ -63,6 +63,14 @@ public final class ChangelogAssertions {
      * @throws IOException if the directory cannot be read
      */
     public static void assertSqlFilesAreNumbered(Path changesRoot) throws IOException {
+        List<Path> sqlFiles;
+        try (Stream<Path> walk = Files.walk(changesRoot.toAbsolutePath().normalize())) {
+            sqlFiles = walk.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".sql"))
+                    .toList();
+        }
+        assertFalse(sqlFiles.isEmpty(),
+                () -> "no SQL files found under " + changesRoot + "; the naming check would be vacuous");
         List<Path> invalid = ChangelogValidator.findInvalidlyNamedSqlFiles(changesRoot);
         assertTrue(invalid.isEmpty(), () -> "Invalidly named SQL files: " + invalid);
     }
@@ -78,6 +86,9 @@ public final class ChangelogAssertions {
      */
     public static void assertChangeSetsFollowNaming(Path changelogRoot, Path master, Pattern idPattern)
             throws IOException {
+        int checked = ChangelogValidator.countChangeSets(changelogRoot, master);
+        assertTrue(checked > 0,
+                () -> "no changeSet ids found under " + changelogRoot + "; the naming check would be vacuous");
         List<ChangelogValidator.InvalidChangeSet> invalid =
                 ChangelogValidator.findInvalidlyNamedChangeSets(changelogRoot, master, idPattern);
         assertTrue(invalid.isEmpty(), () -> "Invalidly named changeSets: " + invalid);
@@ -165,6 +176,21 @@ public final class ChangelogAssertions {
      * @throws IOException if a SQL file cannot be read
      */
     public static void assertRoutineFilesFollowConvention(Path changesRoot) throws IOException {
+        long routines = 0;
+        for (String directory : List.of("functions", "procedures", "triggers")) {
+            Path root = changesRoot.resolve(directory);
+            if (!Files.isDirectory(root)) {
+                continue;
+            }
+            try (Stream<Path> walk = Files.walk(root)) {
+                routines += walk.filter(Files::isRegularFile)
+                        .filter(path -> path.getFileName().toString().endsWith(".sql"))
+                        .count();
+            }
+        }
+        assertTrue(routines > 0,
+                () -> "no routine files found under " + changesRoot
+                        + "; the routine-file check would be vacuous");
         List<RoutineFileCheck.Violation> violations = RoutineFileCheck.findViolations(changesRoot);
         assertTrue(violations.isEmpty(), () -> "routine file violations:\n"
                 + violations.stream()

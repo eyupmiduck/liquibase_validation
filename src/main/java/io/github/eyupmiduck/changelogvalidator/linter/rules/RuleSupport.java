@@ -1,10 +1,12 @@
 package io.github.eyupmiduck.changelogvalidator.linter.rules;
 
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlStringLiterals;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
 import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
+import io.github.eyupmiduck.changelogvalidator.linter.model.RoutineBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.model.SqlModification;
 import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
@@ -102,6 +104,85 @@ final class RuleSupport {
      */
     static boolean isDot(Token token) {
         return token.type() == TokenType.PUNCTUATION && token.text().equals(".");
+    }
+
+    /**
+     * Returns the routine bodies a rule should inspect in {@code unit}. A
+     * routine source keeps the bare-body fallback for a hand-written body
+     * fragment; an inline or file SQL unit only contributes recognised
+     * {@code CREATE FUNCTION}/{@code CREATE PROCEDURE} declarations, never a
+     * bare-body scan of unrelated SQL.
+     *
+     * @param unit the SQL unit
+     * @return the routine bodies to inspect
+     */
+    static List<RoutineBodies.Body> routineBodies(SqlUnit unit) {
+        List<RoutineBodies.Body> bodies = RoutineBodies.find(unit);
+        if (unit.source().kind() == SqlSource.Kind.ROUTINE_BODY) {
+            return bodies;
+        }
+        return bodies.stream()
+                .filter(body -> body.kind() != RoutineBodies.Kind.UNKNOWN)
+                .toList();
+    }
+
+    /**
+     * Returns whether {@code unit} contains a top-level
+     * {@code CREATE [OR REPLACE] FUNCTION}/{@code PROCEDURE} statement.
+     *
+     * @param unit the SQL unit
+     * @return {@code true} when a routine declaration is present
+     */
+    static boolean containsRoutineDeclaration(SqlUnit unit) {
+        for (SqlStatement statement : unit.commands()) {
+            List<Token> tokens = nonTriviaWithin(unit.tokens(), statement);
+            if (isRoutineDeclaration(tokens)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns whether a statement is a {@code CREATE [OR REPLACE] FUNCTION} or
+     * {@code CREATE [OR REPLACE] PROCEDURE} declaration.
+     *
+     * @param tokens the statement's non-trivia tokens
+     * @return {@code true} for a routine declaration
+     */
+    static boolean isRoutineDeclaration(List<Token> tokens) {
+        if (!TokenWords.at(tokens, 0, "CREATE")) {
+            return false;
+        }
+        int cursor = 1;
+        if (TokenWords.at(tokens, cursor, "OR") && TokenWords.at(tokens, cursor + 1, "REPLACE")) {
+            cursor += 2;
+        }
+        return TokenWords.at(tokens, cursor, "FUNCTION")
+                || TokenWords.at(tokens, cursor, "PROCEDURE");
+    }
+
+    /**
+     * Returns whether a statement belongs to a stored routine's definition:
+     * creating, altering or commenting on a function or procedure. A routine
+     * changeset may contain these statements without becoming irreversible DDL,
+     * but any other top-level statement makes the exemption inapplicable.
+     *
+     * @param tokens the statement's non-trivia tokens
+     * @return {@code true} for a routine definition or metadata statement
+     */
+    static boolean isRoutineDefinitionStatement(List<Token> tokens) {
+        if (isRoutineDeclaration(tokens)) {
+            return true;
+        }
+        if ((TokenWords.at(tokens, 0, "ALTER") || TokenWords.at(tokens, 0, "COMMENT"))
+                && (!TokenWords.at(tokens, 0, "COMMENT")
+                || TokenWords.at(tokens, 1, "ON"))) {
+            int cursor = TokenWords.at(tokens, 0, "COMMENT") ? 2 : 1;
+            return TokenWords.at(tokens, cursor, "FUNCTION")
+                    || TokenWords.at(tokens, cursor, "PROCEDURE");
+        }
+        return false;
     }
 
     /**
@@ -220,6 +301,78 @@ final class RuleSupport {
     }
 
     /**
+     * Returns the normalized table name created by a statement that is
+     * guaranteed to create a fresh table, excluding {@code IF NOT EXISTS}
+     * because it may be a no-op on an existing table. Lock-safety exemptions use
+     * this freshness test, while name-based dependency rules use
+     * {@link #createdTableAt}.
+     *
+     * @param tokens the statement's tokens
+     * @param create the index of the {@code CREATE} keyword
+     * @return the normalized fresh table name, or null
+     */
+    static String createdFreshTableAt(List<Token> tokens, int create) {
+        int table = create + 1;
+        while (table < tokens.size() && isCreateModifier(tokens.get(table))) {
+            table++;
+        }
+        if (!TokenWords.at(tokens, table, "TABLE")) {
+            return null;
+        }
+        int name = table + 1;
+        if (TokenWords.at(tokens, name, "IF") && TokenWords.at(tokens, name + 1, "NOT")
+                && TokenWords.at(tokens, name + 2, "EXISTS")) {
+            return null;
+        }
+        return qualifiedName(tokens, name);
+    }
+
+    /**
+     * Returns tokens decoded from string literals that appear in an
+     * {@code EXECUTE} statement, so rules can inspect simple dynamic SQL in a
+     * routine or DO body. Literals outside an {@code EXECUTE} are ignored.
+     *
+     * @param tokens the body tokens, in order
+     * @return the decoded non-trivia tokens, in order
+     */
+    static List<Token> dynamicSqlTokens(List<Token> tokens) {
+        List<Token> decoded = new ArrayList<>();
+        boolean inExecute = false;
+        int parenDepth = 0;
+        for (Token token : tokens) {
+            if (token.isTrivia()) {
+                continue;
+            }
+            if (inExecute && isPunctuation(token, ";") && parenDepth == 0) {
+                inExecute = false;
+            }
+            if (!inExecute && token.matchesKeyword("EXECUTE")) {
+                inExecute = true;
+            }
+            if (inExecute && token.isStringLiteral()) {
+                List<Token> literalTokens = SqlStringLiterals.tokens(token);
+                if (literalTokens != null) {
+                    for (Token literalToken : literalTokens) {
+                        if (!literalToken.isTrivia()) {
+                            decoded.add(literalToken);
+                        }
+                    }
+                }
+            }
+            if (isPunctuation(token, "(")) {
+                parenDepth++;
+            } else if (isPunctuation(token, ")") && parenDepth > 0) {
+                parenDepth--;
+            }
+        }
+        return List.copyOf(decoded);
+    }
+
+    static boolean isPunctuation(Token token, String punctuation) {
+        return token.type() == TokenType.PUNCTUATION && punctuation.equals(token.text());
+    }
+
+    /**
      * Returns the dot-separated qualified name starting at {@code start}, or
      * {@code null} when that token is not an identifier. Only identifiers joined
      * by dots are consumed, so following keywords are not appended to the name.
@@ -324,6 +477,15 @@ final class RuleSupport {
             case ALTER_SYSTEM -> "ALTER SYSTEM";
             case VACUUM -> "VACUUM";
             case ALTER_TYPE_ADD_VALUE -> "ALTER TYPE ... ADD VALUE";
+            case CLUSTER -> "CLUSTER";
+            case ALTER_DATABASE_SET_TABLESPACE -> "ALTER DATABASE ... SET TABLESPACE";
+            case CREATE_SUBSCRIPTION -> "CREATE SUBSCRIPTION";
+            case DROP_SUBSCRIPTION -> "DROP SUBSCRIPTION";
+            case ALTER_SUBSCRIPTION_REFRESH_PUBLICATION -> "ALTER SUBSCRIPTION ... REFRESH PUBLICATION";
+            case DISCARD_ALL -> "DISCARD ALL";
+            case COMMIT_PREPARED -> "COMMIT PREPARED";
+            case ROLLBACK_PREPARED -> "ROLLBACK PREPARED";
+            case CALL_COMMITTING_PROCEDURE -> "CALL committing procedure";
         };
     }
 }

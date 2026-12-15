@@ -4,7 +4,8 @@ import io.github.eyupmiduck.changelogvalidator.linter.Rule;
 import io.github.eyupmiduck.changelogvalidator.linter.RuleContext;
 import io.github.eyupmiduck.changelogvalidator.linter.Severity;
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
-import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
+import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
+import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 
 import java.util.List;
 
@@ -34,10 +35,30 @@ public final class RequireRollbackRule implements Rule {
 
     private static boolean isRoutineBody(RuleContext context) {
         // A changeset can mix sources for different databases; only the ones
-        // PostgreSQL runs determine whether the body is a routine.
+        // PostgreSQL runs determine whether the body is a routine. Every
+        // top-level statement must be part of a routine definition (a CREATE
+        // FUNCTION/PROCEDURE, ALTER FUNCTION/PROCEDURE or COMMENT ON one); a
+        // top-level DDL statement in a createProcedure file is not exempt.
         List<SqlUnit> applicable = RuleSupport.applicableToPostgres(context.forward());
-        return !applicable.isEmpty()
-                && applicable.stream().allMatch(unit -> unit.source().kind() == SqlSource.Kind.ROUTINE_BODY);
+        if (applicable.isEmpty()) {
+            return false;
+        }
+        boolean routine = false;
+        for (SqlUnit unit : applicable) {
+            for (SqlStatement statement : unit.commands()) {
+                List<Token> tokens = RuleSupport.nonTriviaWithin(unit.tokens(), statement);
+                if (tokens.isEmpty()) {
+                    continue;
+                }
+                if (!RuleSupport.isRoutineDefinitionStatement(tokens)) {
+                    return false;
+                }
+                if (RuleSupport.isRoutineDeclaration(tokens)) {
+                    routine = true;
+                }
+            }
+        }
+        return routine;
     }
 
     @Override

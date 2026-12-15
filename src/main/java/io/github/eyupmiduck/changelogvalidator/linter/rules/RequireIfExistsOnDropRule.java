@@ -6,6 +6,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.Severity;
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
+import io.github.eyupmiduck.changelogvalidator.linter.model.DoBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 
 import java.util.ArrayList;
@@ -14,9 +15,9 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Advises using {@code IF EXISTS} on a {@code DROP TABLE}, {@code DROP
- * FUNCTION}, {@code DROP PROCEDURE}, {@code DROP TRIGGER} or {@code DROP
- * INDEX}.
+ * Advises using {@code IF EXISTS} on a {@code DROP TABLE}, {@code DROP VIEW},
+ * {@code DROP FUNCTION}, {@code DROP PROCEDURE}, {@code DROP TRIGGER} or
+ * {@code DROP INDEX}.
  *
  * <p>Without {@code IF EXISTS}, a re-applied or partially rolled-back changeset
  * fails when the object is already gone. {@code DROP INDEX CONCURRENTLY} is
@@ -32,7 +33,7 @@ public final class RequireIfExistsOnDropRule implements Rule {
     public static final String ID = "require-if-exists-on-drop";
 
     private static final Set<String> OBJECT_KINDS = Set.of(
-            "TABLE", "FUNCTION", "PROCEDURE", "TRIGGER", "INDEX");
+            "TABLE", "VIEW", "FUNCTION", "PROCEDURE", "TRIGGER", "INDEX");
 
     private static boolean isObjectKind(Token token) {
         for (String kind : OBJECT_KINDS) {
@@ -72,31 +73,37 @@ public final class RequireIfExistsOnDropRule implements Rule {
     private void collect(List<SqlUnit> units, List<Violation> violations) {
         for (SqlUnit unit : units) {
             for (SqlStatement statement : unit.statements()) {
-                List<Token> tokens = RuleSupport.nonTriviaWithin(unit.tokens(), statement);
-                for (int i = 0; i < tokens.size(); i++) {
-                    if (!tokens.get(i).matchesKeyword("DROP")) {
-                        continue;
-                    }
-                    int cursor = i + 1;
-                    if (cursor >= tokens.size() || !isObjectKind(tokens.get(cursor))) {
-                        continue;
-                    }
-                    String kind = tokens.get(cursor).text().toUpperCase(Locale.ROOT);
-                    cursor++;
-                    if (kind.equals("INDEX") && TokenWords.at(tokens, cursor, "CONCURRENTLY")) {
-                        cursor++;
-                    }
-                    if (TokenWords.at(tokens, cursor, "IF") && TokenWords.at(tokens, cursor + 1, "EXISTS")) {
-                        continue;
-                    }
-                    Token token = tokens.get(i);
-                    violations.add(new Violation(
-                            "DROP " + kind,
-                            "DROP " + kind + " without IF EXISTS fails when the object is already gone",
-                            "Add IF EXISTS so the changeset is safely re-runnable.",
-                            unit.file(), token.line(), token.column()));
-                }
+                scan(RuleSupport.nonTriviaWithin(unit.tokens(), statement), unit, violations);
             }
+            for (DoBodies.Body body : DoBodies.find(unit)) {
+                scan(body.tokens().stream().filter(token -> !token.isTrivia()).toList(), unit, violations);
+            }
+        }
+    }
+
+    private void scan(List<Token> tokens, SqlUnit unit, List<Violation> violations) {
+        for (int i = 0; i < tokens.size(); i++) {
+            if (!tokens.get(i).matchesKeyword("DROP")) {
+                continue;
+            }
+            int cursor = i + 1;
+            if (cursor >= tokens.size() || !isObjectKind(tokens.get(cursor))) {
+                continue;
+            }
+            String kind = tokens.get(cursor).text().toUpperCase(Locale.ROOT);
+            cursor++;
+            if (kind.equals("INDEX") && TokenWords.at(tokens, cursor, "CONCURRENTLY")) {
+                cursor++;
+            }
+            if (TokenWords.at(tokens, cursor, "IF") && TokenWords.at(tokens, cursor + 1, "EXISTS")) {
+                continue;
+            }
+            Token token = tokens.get(i);
+            violations.add(new Violation(
+                    "DROP " + kind,
+                    "DROP " + kind + " without IF EXISTS fails when the object is already gone",
+                    "Add IF EXISTS so the changeset is safely re-runnable.",
+                    unit.file(), token.line(), token.column()));
         }
     }
 

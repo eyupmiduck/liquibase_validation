@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class PublishedReleaseTest {
 
-    private static final byte[] JAR = minimalJar();
+    private static final byte[] JAR = minimalJar("db/changelog/db.changelog-master.xml");
     private final List<String> repositoryPaths = new CopyOnWriteArrayList<>();
     private final List<String> blobPaths = new CopyOnWriteArrayList<>();
     private final Map<String, String> repositoryAuthorization = new ConcurrentHashMap<>();
@@ -42,20 +42,35 @@ class PublishedReleaseTest {
     private HttpServer blob;
     private HttpHandler repositoryHandler;
     private HttpHandler blobHandler;
+    private byte[] checksumDocument = sha1(JAR).getBytes(StandardCharsets.UTF_8);
     @TempDir
     private Path cacheDirectory;
 
-    private static byte[] minimalJar() {
+    private static byte[] minimalJar(String entry) {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (JarOutputStream jar = new JarOutputStream(bytes)) {
-                jar.putNextEntry(new JarEntry("db/changelog/db.changelog-master.xml"));
+                jar.putNextEntry(new JarEntry(entry));
                 jar.write("<databaseChangeLog/>".getBytes(StandardCharsets.UTF_8));
                 jar.closeEntry();
             }
             return bytes.toByteArray();
         } catch (IOException e) {
             throw new IllegalStateException("could not build the test jar", e);
+        }
+    }
+
+    private static String sha1(byte[] value) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-1").digest(value);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16))
+                        .append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -127,6 +142,114 @@ class PublishedReleaseTest {
         assertEquals("1.2.0", resolved.get().version());
         assertEquals(JAR.length, Files.size(resolved.get().jar()));
         assertTrue(repositoryPaths.stream().anyMatch(path -> path.endsWith("dml_utils-1.2.0.jar")));
+    }
+
+    /**
+     * After a release is published but the version bump PR has not merged, the
+     * current snapshot's own release is selected, not the previous release.
+     */
+    @Test
+    void selectsTheSnapshotsOwnPublishedRelease() {
+        repositoryHandler = exchange -> {
+            if (isMetadata(exchange)) {
+                respond(exchange, 200, metadata("1.2.0", "1.2.1", "1.2.1-SNAPSHOT"));
+            } else {
+                respond(exchange, 200, JAR);
+            }
+        };
+
+        Optional<PublishedRelease.Resolved> resolved = PublishedRelease.resolve(
+                coordinates("1.2.1-SNAPSHOT"), cacheDirectory, RegistryCredentials.none());
+
+        assertTrue(resolved.isPresent());
+        assertEquals("1.2.1", resolved.get().version());
+    }
+
+    /**
+     * A plain-HTTP repository URL is refused before any request is made.
+     */
+    @Test
+    void refusesAnInsecureRepositoryUrl() {
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> PublishedRelease.resolve(
+                        new PublishedRelease.Coordinates(
+                                "http://192.0.2.1/repo", "io.github.eyupmiduck",
+                                "dml_utils", "1.2.1-SNAPSHOT"),
+                        cacheDirectory, RegistryCredentials.none()));
+
+        assertTrue(failure.getMessage().contains("https is required"), failure.getMessage());
+    }
+
+    /**
+     * A redirect from a secure repository to a non-loopback HTTP host is
+     * refused before the jar travels in clear text.
+     */
+    @Test
+    void refusesAnInsecureRedirect() {
+        repositoryHandler = exchange -> {
+            if (isMetadata(exchange)) {
+                respond(exchange, 200, metadata("1.2.0"));
+            } else {
+                exchange.getResponseHeaders().add("Location", "http://192.0.2.1/x.jar");
+                respond(exchange, 302, new byte[0]);
+            }
+        };
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> PublishedRelease.resolve(
+                        coordinates("1.2.1-SNAPSHOT"), cacheDirectory, RegistryCredentials.none()));
+
+        assertTrue(failure.getMessage().contains("https is required"), failure.getMessage());
+        assertFalse(Files.exists(cacheDirectory.resolve("dml_utils-1.2.0.jar")));
+    }
+
+    /**
+     * A downloaded jar must match the registry's {@code .sha1} document.
+     */
+    @Test
+    void rejectsAChecksumMismatch() {
+        checksumDocument = sha1("different bytes".getBytes(StandardCharsets.UTF_8))
+                .getBytes(StandardCharsets.UTF_8);
+        repositoryHandler = exchange -> {
+            if (isMetadata(exchange)) {
+                respond(exchange, 200, metadata("1.2.0"));
+            } else {
+                respond(exchange, 200, JAR);
+            }
+        };
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> PublishedRelease.resolve(
+                        coordinates("1.2.1-SNAPSHOT"), cacheDirectory, RegistryCredentials.none()));
+
+        assertTrue(failure.getMessage().contains("SHA-1 mismatch"), failure.getMessage());
+        assertFalse(Files.exists(cacheDirectory.resolve("dml_utils-1.2.0.jar")));
+    }
+
+    /**
+     * A cached jar whose digest no longer matches is downloaded again, even when
+     * it is still a valid zip.
+     */
+    @Test
+    void reDownloadsATamperedCachedJar() throws IOException {
+        repositoryHandler = exchange -> {
+            if (isMetadata(exchange)) {
+                respond(exchange, 200, metadata("1.2.0"));
+            } else {
+                respond(exchange, 200, JAR);
+            }
+        };
+        Path cached = cacheDirectory.resolve("dml_utils-1.2.0.jar");
+        PublishedRelease.resolve(coordinates("1.2.1-SNAPSHOT"), cacheDirectory, RegistryCredentials.none());
+        Files.write(cached, minimalJar("tampered.txt"));
+
+        Optional<PublishedRelease.Resolved> resolved = PublishedRelease.resolve(
+                coordinates("1.2.1-SNAPSHOT"), cacheDirectory, RegistryCredentials.none());
+
+        assertTrue(resolved.isPresent());
+        assertEquals(2, repositoryPaths.stream().filter(path -> path.endsWith(".jar")).count(),
+                "the tampered cache entry should force a download");
+        assertEquals(JAR.length, Files.size(cached), "the cached jar should be replaced");
     }
 
     /**
@@ -284,6 +407,15 @@ class PublishedReleaseTest {
         assertEquals(Optional.of("1.5.1"),
                 PublishedRelease.selectPreviousRelease(
                         List.of("1.0.0", "1.5.1", "1.6.0-SNAPSHOT"), "1.6.0-SNAPSHOT"));
+        assertEquals(Optional.of("1.2.3"),
+                PublishedRelease.selectPreviousRelease(
+                        List.of("1.2.2", "1.2.3"), "1.2.3-SNAPSHOT"));
+        assertEquals(Optional.of("1.2.2"),
+                PublishedRelease.selectPreviousRelease(
+                        List.of("1.2.2"), "1.2.3-SNAPSHOT"));
+        assertEquals("1.2.3", MavenVersion.snapshotBase("1.2.3-SNAPSHOT"));
+        assertEquals("1.2.3", MavenVersion.snapshotBase("1.2.3-SNAPSHOT-1"));
+        assertEquals("1.2.3", MavenVersion.snapshotBase("1.2.3"));
         assertEquals(Optional.of("1.5.1"),
                 PublishedRelease.selectPreviousRelease(
                         List.of("1.0.0", "1.5.1", "2.0.0"), "1.5.2"));
@@ -303,6 +435,10 @@ class PublishedReleaseTest {
             String header = exchange.getRequestHeaders().getFirst("Authorization");
             if (header != null) {
                 authorization.put(exchange.getRequestURI().getPath(), header);
+            }
+            if (exchange.getRequestURI().getPath().endsWith(".jar.sha1")) {
+                respond(exchange, 200, checksumDocument);
+                return;
             }
             handler.get().handle(exchange);
         });

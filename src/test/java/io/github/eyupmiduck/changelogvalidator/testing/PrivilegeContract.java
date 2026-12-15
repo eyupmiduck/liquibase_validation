@@ -106,6 +106,19 @@ public abstract class PrivilegeContract extends PostgresTestBase {
     }
 
     /**
+     * Whether the grant changeset's rollback must restore {@code PUBLIC}
+     * {@code EXECUTE} on each routine whose forward revoked it. Projects that
+     * created every routine after revoking {@code PUBLIC} through database-wide
+     * default privileges keep routines revoked on rollback, so they return
+     * {@code false}.
+     *
+     * @return {@code true} by default
+     */
+    protected boolean restoresPublicRoutineExecuteOnRollback() {
+        return true;
+    }
+
+    /**
      * No routine in the configured schemas is executable by {@code PUBLIC}, and
      * at least one routine was inspected.
      *
@@ -117,6 +130,36 @@ public abstract class PrivilegeContract extends PostgresTestBase {
             assertFalse(RoutineCatalog.routines(owner, routineSchemas()).isEmpty(),
                     () -> "no routines found in " + routineSchemas());
             GrantAssertions.assertNoRoutineExecutableByPublic(owner, routineSchemas());
+        }
+    }
+
+    /**
+     * No managed schema, relation or sequence grants any privilege to
+     * {@code PUBLIC}. A {@code PUBLIC} {@code CREATE} on a schema and a
+     * {@code PUBLIC} read grant on a table are both reported.
+     *
+     * @throws Exception if the catalog cannot be read
+     */
+    @Test
+    void schemasRelationsAndSequencesHaveNoPublicGrant() throws Exception {
+        try (Connection owner = openOwnerConnection()) {
+            GrantAssertions.assertNoSchemaIsUsableByPublic(owner, typeSchemas());
+            GrantAssertions.assertNoRelationIsUsableByPublic(owner, managedSchemas());
+            GrantAssertions.assertNoSequenceIsUsableByPublic(owner, managedSchemas());
+        }
+    }
+
+    /**
+     * Every non-array type in the managed schemas has an explicit ACL without a
+     * {@code PUBLIC} {@code USAGE} entry, including enums, composites, domains
+     * and table row types.
+     *
+     * @throws Exception if the catalog cannot be read
+     */
+    @Test
+    void managedTypesAreNotUsableByPublic() throws Exception {
+        try (Connection owner = openOwnerConnection()) {
+            GrantAssertions.assertNoTypeIsUsableByPublic(owner, typeSchemas());
         }
     }
 
@@ -198,7 +241,8 @@ public abstract class PrivilegeContract extends PostgresTestBase {
     @Test
     void grantRollbackMirrorsTheForwardGrants() throws Exception {
         GrantAssertions.assertGrantRollbackMirrors(
-                grantForwardResource(), callerRole(), grantRollbackResource());
+                grantForwardResource(), callerRole(), grantRollbackResource(),
+                restoresPublicRoutineExecuteOnRollback());
     }
 
     /**

@@ -98,6 +98,20 @@ public final class SqlNormalizer {
         return result;
     }
 
+    /**
+     * Substitutes {@code ${property}} placeholders in an arbitrary changelog
+     * attribute value using the same fixed-point rules as SQL normalisation.
+     *
+     * @param value      the text to expand
+     * @param properties the visible properties
+     * @return the expanded text, with unresolved placeholders left in place
+     * @throws IllegalStateException if property substitution cycles, does not
+     *                               converge, or exceeds the output safety bound
+     */
+    public static String expandProperties(String value, Map<String, String> properties) {
+        return substituteProperties(value, properties);
+    }
+
     private static String substituteProperties(String sql, Map<String, String> properties) {
         if (properties.isEmpty() || sql.indexOf("${") < 0) {
             return sql;

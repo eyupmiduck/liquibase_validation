@@ -67,6 +67,8 @@ public final class RoutineAssertions {
     public static void assertRoutinesPassPlpgsqlCheck(Connection connection, Collection<String> schemas,
                                                       List<PlpgsqlCheck.AllowedFinding> allowed)
             throws SQLException {
+        assertTrue(PlpgsqlCheck.countAnalysedRoutines(connection, schemas) > 0,
+                () -> "no PL/pgSQL routines found in " + schemas);
         PlpgsqlCheck.Report report = PlpgsqlCheck.check(connection, schemas, allowed);
         assertEquals(List.of(), report.unexpected(),
                 () -> "unexpected plpgsql_check findings:\n" + report.unexpected().stream()
@@ -80,9 +82,8 @@ public final class RoutineAssertions {
 
     /**
      * Asserts that every base table in {@code schemas} follows the audit-column
-     * convention, so {@link AuditColumnsCheck#findViolations} reports nothing.
-     * The assertion is non-vacuous: a schema set with no base table fails rather
-     * than passing.
+     * convention, accepting any suitable trigger function. The assertion is
+     * non-vacuous: a schema set with no base table fails rather than passing.
      *
      * @param connection an open owner connection to the migrated database
      * @param schemas    the schemas whose tables are checked
@@ -90,10 +91,30 @@ public final class RoutineAssertions {
      */
     public static void assertAuditColumnsFollowConvention(Connection connection, Collection<String> schemas)
             throws SQLException {
+        assertAuditColumnsFollowConvention(connection, schemas, List.of());
+    }
+
+    /**
+     * Asserts that every base table in {@code schemas} follows the audit-column
+     * convention, with an unrestricted {@code BEFORE UPDATE} trigger running one
+     * of {@code expectedTriggerFunctions} when that collection is non-empty. The
+     * assertion is non-vacuous: a schema set with no base table fails rather
+     * than passing.
+     *
+     * @param connection               an open owner connection to the migrated database
+     * @param schemas                  the schemas whose tables are checked
+     * @param expectedTriggerFunctions the allowed trigger functions as
+     *                                 {@code schema.function}, or empty for any
+     * @throws SQLException if the catalog cannot be read
+     */
+    public static void assertAuditColumnsFollowConvention(Connection connection, Collection<String> schemas,
+                                                          Collection<String> expectedTriggerFunctions)
+            throws SQLException {
         assertFalse(schemas.isEmpty(), "at least one schema is required");
         assertTrue(tableCount(connection, schemas) > 0,
                 () -> "no base tables found in " + schemas);
-        List<AuditColumnsCheck.Violation> violations = AuditColumnsCheck.findViolations(connection, schemas);
+        List<AuditColumnsCheck.Violation> violations =
+                AuditColumnsCheck.findViolations(connection, schemas, expectedTriggerFunctions);
         assertEquals(List.of(), violations.stream().map(AuditColumnsCheck.Violation::describe).toList(),
                 () -> "schemas " + schemas + " must follow the audit-column convention");
     }

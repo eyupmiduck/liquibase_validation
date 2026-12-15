@@ -264,6 +264,19 @@ class SqlLexerTest {
     }
 
     /**
+     * U+FEFF is horizontal whitespace for directive recognition, so a BOM before
+     * a line or between {@code --} and the directive word does not hide a
+     * formatted-SQL directive.
+     */
+    @Test
+    void acceptsBomAsDirectiveWhitespace() {
+        for (String sql : List.of("\uFEFF--changeset me:1", "--\uFEFFchangeset me:1")) {
+            List<Token> tokens = SqlLexer.tokenize(sql);
+            assertTrue(tokens.stream().anyMatch(token -> token.type() == TokenType.DIRECTIVE), sql);
+        }
+    }
+
+    /**
      * A directive marker is only a DIRECTIVE at the start of a line; in a
      * trailing comment it is ordinary commentary.
      */
@@ -452,6 +465,22 @@ class SqlLexerTest {
 
         assertEquals(2, from.line());
         assertEquals(1, from.column());
+    }
+
+    /**
+     * A CRLF line break is one line break, so tokens after it carry the next
+     * line number and the column counts from one on that line.
+     */
+    @Test
+    void treatsCrlfAsOneLineBreak() {
+        List<Token> tokens = SqlLexer.tokenize("SELECT 1\r\nFROM t\r\n  x");
+        Token from = tokens.stream().filter(token -> token.matchesKeyword("FROM")).findFirst().orElseThrow();
+        Token x = tokens.stream().filter(token -> token.matchesKeyword("x")).findFirst().orElseThrow();
+
+        assertEquals(2, from.line());
+        assertEquals(1, from.column());
+        assertEquals(3, x.line());
+        assertEquals(3, x.column());
     }
 
     /**

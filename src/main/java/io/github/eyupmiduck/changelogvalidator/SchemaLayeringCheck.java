@@ -21,10 +21,12 @@ import java.util.*;
  * is not seen. A reference that is not written as {@code schema.object} is not
  * seen either; the check deliberately avoids guessing from unqualified names.
  *
- * <p>A routine with a SQL-standard body ({@code BEGIN ATOMIC}, PostgreSQL 14+)
- * stores that body in {@code prosqlbody}, not in {@code prosrc}; such a body is
- * not scanned, so a reference that appears only there is not seen. Its
- * signature is still scanned.
+ * <p>The text scan is complemented by {@code pg_depend} and each routine's
+ * {@code proconfig}: a trigger, column default, view, constraint or
+ * SQL-standard body ({@code BEGIN ATOMIC}) that depends on a higher-schema
+ * object is reported even though its SQL text is not in a routine body, and a
+ * routine whose pinned {@code search_path} names a higher schema is reported
+ * too.
  *
  * <p>Extension-owned routines are excluded, like the other routine checks. An
  * explicit {@link Reference} allow-list suppresses a known exception; an entry
@@ -71,6 +73,7 @@ public final class SchemaLayeringCheck {
                     SELECT n.nspname AS schema_name,
                            p.proname AS routine_name,
                            p.prosrc AS body,
+                           p.proconfig AS proconfig,
                            pg_catalog.pg_get_function_arguments(p.oid) AS arguments,
                            pg_catalog.pg_get_function_result(p.oid) AS result
                     FROM pg_catalog.pg_proc AS p
@@ -101,18 +104,34 @@ public final class SchemaLayeringCheck {
                         List<Token> signature = tokens(
                                 rows.getString("arguments") + " " + rows.getString("result"));
                         int index = schemas.indexOf(fromSchema);
-                        for (int higher = 0; higher < index; higher++) {
-                            String toSchema = schemas.get(higher);
-                            for (String object : references(body, toSchema)) {
-                                found.add(new Reference(fromSchema, routine, toSchema, object));
+                        Array proconfig = rows.getArray("proconfig");
+                        try {
+                            String[] settings = proconfig == null ? null : (String[]) proconfig.getArray();
+                            for (int higher = 0; higher < index; higher++) {
+                                String toSchema = schemas.get(higher);
+                                for (String object : references(body, toSchema)) {
+                                    found.add(new Reference(fromSchema, routine, toSchema, object));
+                                }
+                                for (String object : references(signature, toSchema)) {
+                                    found.add(new Reference(fromSchema, routine, toSchema, object));
+                                }
+                                if (searchPathNames(settings, toSchema)) {
+                                    found.add(new Reference(fromSchema, routine, toSchema, null));
+                                }
                             }
-                            for (String object : references(signature, toSchema)) {
-                                found.add(new Reference(fromSchema, routine, toSchema, object));
+                        } finally {
+                            if (proconfig != null) {
+                                try {
+                                    proconfig.free();
+                                } catch (SQLException ignored) {
+                                    // A cleanup failure must not mask the catalog read error.
+                                }
                             }
                         }
                     }
                 }
             }
+            found.addAll(dependencyReferences(connection, schemas, schemaArray));
             Map<String, Integer> objects = objectsBySchema(connection, schemas, schemaArray);
             List<Reference> unexpected = new ArrayList<>();
             for (Reference reference : found) {
@@ -140,6 +159,259 @@ public final class SchemaLayeringCheck {
                 failure.addSuppressed(cleanup);
             }
         }
+    }
+
+    /**
+     * Returns whether a routine's {@code proconfig} pins a {@code search_path}
+     * naming {@code schema}. PostgreSQL stores the elements comma-separated,
+     * with quoted identifiers where needed.
+     */
+    private static boolean searchPathNames(String[] proconfig, String schema) {
+        if (proconfig == null) {
+            return false;
+        }
+        for (String setting : proconfig) {
+            if (setting != null && setting.startsWith("search_path=")) {
+                for (String element : splitSearchPath(setting.substring("search_path=".length()))) {
+                    if (element.equals(schema)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<String> splitSearchPath(String searchPath) {
+        List<String> elements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < searchPath.length(); i++) {
+            char c = searchPath.charAt(i);
+            if (quoted) {
+                if (c == '"') {
+                    if (i + 1 < searchPath.length() && searchPath.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        quoted = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                quoted = true;
+            } else if (c == ',') {
+                elements.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        elements.add(current.toString().trim());
+        return elements;
+    }
+
+    /**
+     * Reports dependencies recorded in {@code pg_depend} from an object in a
+     * lower schema to an object in a higher one. This covers objects whose SQL
+     * text is not a routine body (triggers, defaults, views, constraints) and
+     * SQL-standard bodies, which store {@code prosqlbody} instead of
+     * {@code prosrc}.
+     */
+    private static Set<Reference> dependencyReferences(Connection connection, List<String> schemas,
+                                                       Array schemaArray) throws SQLException {
+        Set<Reference> references = new LinkedHashSet<>();
+        String sql = """
+                SELECT dep_n.nspname AS from_schema,
+                       tg.tgname AS from_object,
+                       ref_n.nspname AS to_schema,
+                       p.proname AS to_object
+                FROM pg_catalog.pg_trigger AS tg
+                JOIN pg_catalog.pg_class AS c ON c.oid = tg.tgrelid
+                JOIN pg_catalog.pg_namespace AS dep_n ON dep_n.oid = c.relnamespace
+                JOIN pg_catalog.pg_proc AS p ON p.oid = tg.tgfoid
+                JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = p.pronamespace
+                WHERE NOT tg.tgisinternal
+                  AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = c.oid AND ext.deptype = 'e'
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_trigger'::pg_catalog.regclass
+                        AND ext.objid = tg.oid AND ext.deptype = 'e'
+                  )
+                
+                UNION
+                
+                SELECT dep_n.nspname, c.relname || '.' || a.attname,
+                       ref_n.nspname, p.proname
+                FROM pg_catalog.pg_attrdef AS ad
+                JOIN pg_catalog.pg_class AS c ON c.oid = ad.adrelid
+                JOIN pg_catalog.pg_namespace AS dep_n ON dep_n.oid = c.relnamespace
+                JOIN pg_catalog.pg_attribute AS a
+                    ON a.attrelid = ad.adrelid AND a.attnum = ad.adnum
+                JOIN pg_catalog.pg_depend AS d
+                    ON d.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass
+                        AND d.objid = ad.oid
+                        AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND d.deptype = 'n'
+                JOIN pg_catalog.pg_proc AS p ON p.oid = d.refobjid
+                JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = p.pronamespace
+                WHERE dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = c.oid AND ext.deptype = 'e'
+                  )
+                
+                UNION
+                
+                SELECT dep_n.nspname, c.relname || '.' || a.attname,
+                       ref_n.nspname, t.typname
+                FROM pg_catalog.pg_attribute AS a
+                JOIN pg_catalog.pg_class AS c ON c.oid = a.attrelid
+                JOIN pg_catalog.pg_namespace AS dep_n ON dep_n.oid = c.relnamespace
+                JOIN pg_catalog.pg_type AS t ON t.oid = a.atttypid
+                JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = t.typnamespace
+                WHERE a.attnum > 0 AND NOT a.attisdropped
+                  AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = c.oid AND ext.deptype = 'e'
+                  )
+                
+                UNION
+                
+                SELECT dep_n.nspname, v.relname, ref_n.nspname, ref_c.relname
+                FROM pg_catalog.pg_rewrite AS r
+                JOIN pg_catalog.pg_class AS v ON v.oid = r.ev_class
+                JOIN pg_catalog.pg_namespace AS dep_n ON dep_n.oid = v.relnamespace
+                JOIN pg_catalog.pg_depend AS d
+                    ON d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
+                        AND d.objid = r.oid
+                        AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND d.deptype = 'n'
+                JOIN pg_catalog.pg_class AS ref_c ON ref_c.oid = d.refobjid
+                JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = ref_c.relnamespace
+                WHERE dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = v.oid AND ext.deptype = 'e'
+                  )
+                
+                UNION
+                
+                SELECT dep_n.nspname, v.relname, ref_n.nspname, ref_p.proname
+                FROM pg_catalog.pg_rewrite AS r
+                JOIN pg_catalog.pg_class AS v ON v.oid = r.ev_class
+                JOIN pg_catalog.pg_namespace AS dep_n ON dep_n.oid = v.relnamespace
+                JOIN pg_catalog.pg_depend AS d
+                    ON d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
+                        AND d.objid = r.oid
+                        AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND d.deptype = 'n'
+                JOIN pg_catalog.pg_proc AS ref_p ON ref_p.oid = d.refobjid
+                JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = ref_p.pronamespace
+                WHERE dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = v.oid AND ext.deptype = 'e'
+                  )
+                
+                UNION
+                
+                SELECT dep_n.nspname, dep_p.proname, ref_n.nspname, ref_p.proname
+                FROM pg_catalog.pg_depend AS d
+                JOIN pg_catalog.pg_proc AS dep_p
+                    ON d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND dep_p.oid = d.objid
+                JOIN pg_catalog.pg_namespace AS dep_n ON dep_n.oid = dep_p.pronamespace
+                JOIN pg_catalog.pg_proc AS ref_p
+                    ON d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND ref_p.oid = d.refobjid
+                JOIN pg_catalog.pg_namespace AS ref_n ON ref_n.oid = ref_p.pronamespace
+                WHERE d.deptype = 'n'
+                  AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND ext.objid = dep_p.oid AND ext.deptype = 'e'
+                  )
+                
+                UNION
+                
+                SELECT dep_n.nspname,
+                       COALESCE(c.relname, t.typname) || '.' || con.conname,
+                       ref_n.nspname,
+                       COALESCE(ref_p.proname, ref_c.relname)
+                FROM pg_catalog.pg_constraint AS con
+                LEFT JOIN pg_catalog.pg_class AS c ON c.oid = con.conrelid
+                LEFT JOIN pg_catalog.pg_type AS t ON t.oid = con.contypid
+                JOIN pg_catalog.pg_namespace AS dep_n
+                    ON dep_n.oid = COALESCE(c.relnamespace, t.typnamespace)
+                JOIN pg_catalog.pg_depend AS d
+                    ON d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass
+                        AND d.objid = con.oid AND d.deptype = 'n'
+                LEFT JOIN pg_catalog.pg_proc AS ref_p
+                    ON d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                        AND ref_p.oid = d.refobjid
+                LEFT JOIN pg_catalog.pg_class AS ref_c
+                    ON d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ref_c.oid = d.refobjid
+                JOIN pg_catalog.pg_namespace AS ref_n
+                    ON ref_n.oid = COALESCE(ref_p.pronamespace, ref_c.relnamespace)
+                WHERE (ref_p.oid IS NOT NULL OR ref_c.oid IS NOT NULL)
+                  AND dep_n.nspname = ANY (?) AND ref_n.nspname = ANY (?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass
+                        AND ext.objid = con.oid AND ext.deptype = 'e'
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_depend AS ext
+                      WHERE ext.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND ext.objid = c.oid AND ext.deptype = 'e'
+                  )
+                
+                ORDER BY 1, 2, 3, 4
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            int placeholders = 0;
+            for (int i = 0; i < sql.length(); i++) {
+                if (sql.charAt(i) == '?') {
+                    placeholders++;
+                }
+            }
+            for (int parameter = 1; parameter <= placeholders; parameter++) {
+                statement.setArray(parameter, schemaArray);
+            }
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    String fromSchema = rows.getString("from_schema");
+                    String toSchema = rows.getString("to_schema");
+                    int fromIndex = schemas.indexOf(fromSchema);
+                    int toIndex = schemas.indexOf(toSchema);
+                    if (fromIndex < 0 || toIndex < 0 || fromIndex <= toIndex) {
+                        continue;
+                    }
+                    String fromObject = rows.getString("from_object");
+                    String toObject = rows.getString("to_object");
+                    if (fromObject == null || fromObject.isBlank()) {
+                        continue;
+                    }
+                    references.add(new Reference(fromSchema, fromObject, toSchema,
+                            toObject == null || toObject.isBlank() ? null : toObject));
+                }
+            }
+        }
+        return references;
     }
 
     private static Map<String, Integer> objectsBySchema(Connection connection, List<String> schemas,

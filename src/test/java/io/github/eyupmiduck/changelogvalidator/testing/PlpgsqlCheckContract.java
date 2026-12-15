@@ -12,9 +12,9 @@ import java.sql.Connection;
  * <p>A consumer extends this class and returns its one
  * {@link ProjectProfile} from {@link #projectProfile()}; the configuration,
  * routine schemas and allow-list resource come from that profile. Its image and
- * extension hook must install {@code plpgsql_check} into the template database
- * (the library's own build does not run this contract, because its stock
- * PostgreSQL image does not ship the extension).
+ * extension hook must install {@code plpgsql_check} into the template database.
+ * The library runs it here against a built image, and in a deliberately broken
+ * subclass, so the contract itself is proven to run and to fail.
  */
 public abstract class PlpgsqlCheckContract extends PostgresTestBase {
 

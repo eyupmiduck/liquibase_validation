@@ -30,10 +30,21 @@ class TestResourcesTest {
         List<String> contents = TestResources.readSqlFiles("testing");
 
         assertEquals(List.of(
+                TestResources.read("testing/contracts/bad-layout/changes/sql_changes/001-create.sql"),
+                TestResources.read("testing/contracts/bad-naming/changes/sql_changes/001-ok.sql"),
+                TestResources.read("testing/contracts/bad-orphan/changes/sql_changes/001-referenced.sql"),
+                TestResources.read("testing/contracts/bad-orphan/changes/sql_changes/002-orphan.sql"),
+                TestResources.read("testing/contracts/bad-routine-files/functions-rollback/app/foo-rollback.sql"),
+                TestResources.read("testing/contracts/bad-routine-files/functions/app/foo.sql"),
                 TestResources.read("testing/grants-forward-both.sql"),
                 TestResources.read("testing/grants-forward-extra.sql"),
                 TestResources.read("testing/grants-forward-stale.sql"),
                 TestResources.read("testing/grants-forward.sql"),
+                TestResources.read("testing/grants-objects-forward.sql"),
+                TestResources.read("testing/grants-objects-rollback-missing.sql"),
+                TestResources.read("testing/grants-objects-rollback-stale.sql"),
+                TestResources.read("testing/grants-objects-rollback.sql"),
+                TestResources.read("testing/grants-rollback-no-public.sql"),
                 TestResources.read("testing/grants-rollback-one.sql"),
                 TestResources.read("testing/grants-rollback-public-missing.sql"),
                 TestResources.read("testing/grants-rollback-stale.sql"),

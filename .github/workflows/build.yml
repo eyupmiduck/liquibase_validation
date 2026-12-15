@@ -8,7 +8,10 @@ on:
     branches:
       - main
 
-# The workflow only reads the repository; the Codecov step is advisory.
+# The workflow only reads the repository. packages:read is granted only to the
+# test job, where the API compatibility gate resolves the published baseline
+# artifact; the aggregate build job needs no package access. The Codecov step is
+# advisory.
 permissions:
   contents: read
 
@@ -21,6 +24,9 @@ jobs:
     name: Build (PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
     strategy:
       # Report every failing version rather than stopping at the first.
       fail-fast: false
@@ -47,9 +53,54 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+          server-id: github
+          server-username-env-var: GITHUB_ACTOR
+          server-password-env-var: GITHUB_TOKEN
+
+      - name: Build the plpgsql_check image once
+        # The analyser test uses this image instead of running apt-get in the
+        # test JVM. A pre-release tag may not have a package yet; let the test
+        # make that an explicit assumption rather than failing the leg here.
+        env:
+          POSTGRES_IMAGE: ${{ matrix.postgres }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${POSTGRES_IMAGE##*:}"
+          tag="${tag%%-*}"
+          if [[ "$tag" =~ [A-Za-z] ]]; then
+            echo "Skipping the plpgsql_check build for pre-release $tag"
+            exit 0
+          fi
+          major="${tag%%[!0-9]*}"
+          image="liquibase-validation-plpgsql-check-${tag//[^A-Za-z0-9_.-]/-}"
+          echo "PLPGSQL_CHECK_IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --tag "$image" - <<EOF
+          FROM postgres:${tag}
+          RUN apt-get update \\
+              && apt-get install -y --no-install-recommends postgresql-${major}-plpgsql-check \\
+              && rm -rf /var/lib/apt/lists/*
+          EOF
 
       - name: Build and test
-        run: ./mvnw --batch-mode --no-transfer-progress verify -Dpostgres.image=${{ matrix.postgres }}
+        env:
+          # Read-only token for the GitHub Packages baseline artifact; the
+          # pom's github-packages profile supplies the repository URL.
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Fork and Dependabot pull_request runs receive a restricted token that
+          # cannot read GitHub Packages. Skip baseline resolution and the API gate
+          # for them; push/main and trusted pull_request runs still enforce it.
+          if [[ "${EVENT_NAME}" == "pull_request" ]] &&
+            [[ "${HEAD_REPOSITORY}" != "${GITHUB_REPOSITORY}" || "${GITHUB_ACTOR}" == "dependabot[bot]" ]]; then
+            args+=(-Ddisable-github-packages -Dmdep.skip=true -Djapicmp.skip=true)
+          fi
+          ./mvnw --batch-mode --no-transfer-progress verify \
+            -Dpostgres.image=${{ matrix.postgres }} "${args[@]}"
 
       - name: Verify the coverage report exists
         # A missing report means the coverage configuration broke; fail here so

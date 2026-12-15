@@ -59,12 +59,40 @@ class RequireRollbackRuleTest {
      */
     @Test
     void exemptsRunOnChangeRoutineBodiesOnly() {
+        SqlUnit routine = RuleTestSupport.unit(SqlSource.Kind.ROUTINE_BODY,
+                "CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ $$;");
+        ChangeSet changeSet = new ChangeSet("cs-1", "me", Path.of("/changelog.xml"), true, true,
+                null, null, null, List.of(routine.source()), false, List.of());
         assertTrue(new RequireRollbackRule()
-                .check(context(true, false, SqlSource.Kind.ROUTINE_BODY)).isEmpty());
+                .check(new RuleContext(changeSet, List.of(routine), List.of())).isEmpty());
+
         assertEquals(1, new RequireRollbackRule()
                 .check(context(true, false, SqlSource.Kind.SQL_FILE)).size());
         assertEquals(1, new RequireRollbackRule()
                 .check(context(false, false, SqlSource.Kind.ROUTINE_BODY)).size());
+    }
+
+    /**
+     * A routine changeset that also carries top-level DDL is not exempt from
+     * the rollback requirement, while a routine declaration with its
+     * {@code COMMENT ON} remains a routine definition.
+     */
+    @Test
+    void doesNotExemptRoutineFilesWithTopLevelDdl() {
+        SqlUnit ddl = RuleTestSupport.unit(SqlSource.Kind.ROUTINE_BODY,
+                "CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ $$;\n"
+                        + "ALTER TABLE app.orders ADD COLUMN note text;");
+        ChangeSet changeSet = new ChangeSet("cs-1", "me", Path.of("/changelog.xml"), true, true,
+                null, null, null, List.of(ddl.source()), false, List.of());
+        assertEquals(1, new RequireRollbackRule()
+                .check(new RuleContext(changeSet, List.of(ddl), List.of())).size());
+
+        SqlUnit commented = RuleTestSupport.unit(SqlSource.Kind.ROUTINE_BODY,
+                "CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ $$;\nCOMMENT ON FUNCTION f IS 'f';");
+        ChangeSet commentedChangeSet = new ChangeSet("cs-1", "me", Path.of("/changelog.xml"), true, true,
+                null, null, null, List.of(commented.source()), false, List.of());
+        assertTrue(new RequireRollbackRule()
+                .check(new RuleContext(commentedChangeSet, List.of(commented), List.of())).isEmpty());
     }
 
     /**

@@ -41,9 +41,13 @@ import java.util.Optional;
  * {@link #releaseCoordinates()}, so the regular test base and this class read
  * the same values.
  *
- * <p>The test skips (rather than fails) when there is no published release below
- * the current version, so a project's first release does not break its build. It
- * can also be disabled with {@code -Dskip.upgrade-test=true} for an offline run.
+ * <p>The test fails when there is no published release below the current
+ * version: a typo in the coordinates, a renamed repository or a failed
+ * publication must not silently skip the whole upgrade test. A project's first
+ * release can opt out explicitly with
+ * {@code -Dupgrade.expect-previous-release=false} (or by overriding
+ * {@link #previousReleaseRequired()}), which skips the test. It can also be
+ * disabled with {@code -Dskip.upgrade-test=true} for an offline run.
  */
 public abstract class UpgradeTestBase extends PostgresTestBase {
 
@@ -51,6 +55,13 @@ public abstract class UpgradeTestBase extends PostgresTestBase {
      * The system property that disables the upgrade test.
      */
     public static final String SKIP_PROPERTY = "skip.upgrade-test";
+
+    /**
+     * The system property that marks a project's first release, where no
+     * previous release can exist. The test fails when it is unset and no
+     * release is found.
+     */
+    public static final String EXPECT_PREVIOUS_RELEASE_PROPERTY = "upgrade.expect-previous-release";
 
     private String upgradeDatabase;
     private String freshDatabase;
@@ -143,6 +154,18 @@ public abstract class UpgradeTestBase extends PostgresTestBase {
     }
 
     /**
+     * Whether a previous release must exist. The default is {@code true}, so a
+     * 404, an empty release list or a mistyped coordinate fails instead of
+     * skipping the test. A project's first release overrides this to
+     * {@code false} (or sets {@code -Dupgrade.expect-previous-release=false}).
+     *
+     * @return {@code true} when the previous release is required
+     */
+    protected boolean previousReleaseRequired() {
+        return Boolean.parseBoolean(System.getProperty(EXPECT_PREVIOUS_RELEASE_PROPERTY, "true"));
+    }
+
+    /**
      * Resolves the previous release, creates a scratch database, applies the
      * previous then the current changelog as the owner, builds a from-scratch
      * database and compares the two, and opens the upgraded database for
@@ -153,9 +176,15 @@ public abstract class UpgradeTestBase extends PostgresTestBase {
         Assumptions.assumeFalse(Boolean.parseBoolean(System.getProperty(SKIP_PROPERTY, "false")),
                 "skipped by -D" + SKIP_PROPERTY + "=true");
         Optional<Path> previousJar = previousReleaseJar();
-        Assumptions.assumeTrue(previousJar.isPresent(),
-                () -> "no published release below " + releaseCoordinates().currentVersion()
-                        + "; nothing to upgrade from");
+        if (previousJar.isEmpty()) {
+            String message = "no published release below " + releaseCoordinates().currentVersion()
+                    + "; set -D" + EXPECT_PREVIOUS_RELEASE_PROPERTY
+                    + "=false only for a project's first release";
+            if (previousReleaseRequired()) {
+                throw new IllegalStateException(message);
+            }
+            Assumptions.assumeTrue(false, message);
+        }
 
         upgradeDatabase = "upgrade_" + databaseNameSuffix(getClass());
         createScratchDatabase(upgradeDatabase);
@@ -195,6 +224,10 @@ public abstract class UpgradeTestBase extends PostgresTestBase {
              Connection upgradeOwner = openOwnerConnection(upgradeDatabase)) {
             fresh = CatalogSnapshot.capture(freshConnection, schemas);
             upgrade = CatalogSnapshot.capture(upgradeOwner, schemas);
+        }
+        if (fresh.isEmpty()) {
+            throw new IllegalStateException("the from-scratch catalog captured no objects for "
+                    + schemas + "; the comparison would be vacuous");
         }
         // Write both trees so a failure can be reviewed with `diff -r` and
         // uploaded as a build artifact.

@@ -75,7 +75,8 @@ class WhitelistTest {
     @Test
     void matchesFileByPathSuffix() throws IOException {
         Whitelist whitelist = load("""
-                - file: 007-some-index.sql
+                - rule: changeset-single-statement
+                  file: 007-some-index.sql
                   reason: accepted
                 """);
 
@@ -88,7 +89,8 @@ class WhitelistTest {
     @Test
     void reportsUnmatchedFindings() throws IOException {
         Whitelist whitelist = load("""
-                - changeset: some-other-changeset
+                - rule: changeset-single-statement
+                  changeset: some-other-changeset
                   reason: accepted elsewhere
                 """);
 
@@ -127,8 +129,11 @@ class WhitelistTest {
     void rejectsAmbiguousMatches() throws IOException {
         Whitelist whitelist = load("""
                 - rule: changeset-single-statement
+                  changeset: 007-some-index
                   reason: first
-                - changeset: 007-some-index
+                - rule: changeset-single-statement
+                  changeset: 007-some-index
+                  statement: CREATE INDEX CONCURRENTLY
                   reason: second
                 """);
 
@@ -173,6 +178,18 @@ class WhitelistTest {
         assertThrows(IOException.class, () -> load("""
                 - rule:
                   reason: accepted
+                """));
+        assertThrows(IOException.class, () -> load("""
+                - rule: changeset-single-statement
+                  reason: missing narrowing selector
+                """));
+        assertThrows(IOException.class, () -> load("""
+                - file: 007-some-index.sql
+                  reason: missing rule
+                """));
+        assertThrows(IOException.class, () -> load("""
+                - changeset: 007-some-index
+                  reason: missing rule
                 """));
     }
 
@@ -224,7 +241,8 @@ class WhitelistTest {
     @Test
     void matchesFileCaseInsensitively() throws IOException {
         Whitelist whitelist = load("""
-                - file: CHANGES/SQL_CHANGES/007-SOME-INDEX.SQL
+                - rule: changeset-single-statement
+                  file: CHANGES/SQL_CHANGES/007-SOME-INDEX.SQL
                   reason: accepted
                 """);
 
@@ -252,11 +270,11 @@ class WhitelistTest {
     @Test
     void rejectsBlankProgrammaticSelectors() {
         assertThrows(IllegalArgumentException.class,
-                () -> new Whitelist.AllowedFinding(" ", null, null, null, "reason"));
+                () -> new Whitelist.AllowedFinding(" ", "file.sql", null, null, "reason"));
         assertThrows(IllegalArgumentException.class,
-                () -> new Whitelist.AllowedFinding(null, "   ", null, null, "reason"));
+                () -> new Whitelist.AllowedFinding("rule-a", "   ", null, null, "reason"));
         assertThrows(IllegalArgumentException.class,
-                () -> new Whitelist.AllowedFinding(null, null, "", null, "reason"));
+                () -> new Whitelist.AllowedFinding("rule-a", null, "", null, "reason"));
     }
 
     /**
@@ -266,15 +284,17 @@ class WhitelistTest {
     @Test
     void rejectsInvalidEntriesFromTheProgrammaticApi() {
         assertThrows(IllegalArgumentException.class,
-                () -> new Whitelist.AllowedFinding("rule-a", null, null, null, " "));
+                () -> new Whitelist.AllowedFinding("rule-a", "x.sql", null, null, " "));
         assertThrows(IllegalArgumentException.class,
-                () -> new Whitelist.AllowedFinding(null, null, null, null, "reason"));
+                () -> new Whitelist.AllowedFinding(null, "x.sql", null, null, "reason"));
         assertThrows(IllegalArgumentException.class,
-                () -> new Whitelist.AllowedFinding(null, "/abs/x.sql", null, null, "reason"));
+                () -> new Whitelist.AllowedFinding("rule-a", null, null, null, "reason"));
         assertThrows(IllegalArgumentException.class,
-                () -> new Whitelist.AllowedFinding(null, "a/../x.sql", null, null, "reason"));
+                () -> new Whitelist.AllowedFinding("rule-a", "/abs/x.sql", null, null, "reason"));
         assertThrows(IllegalArgumentException.class,
-                () -> new Whitelist.AllowedFinding(null, "db/", null, null, "reason"));
+                () -> new Whitelist.AllowedFinding("rule-a", "a/../x.sql", null, null, "reason"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Whitelist.AllowedFinding("rule-a", "db/", null, null, "reason"));
     }
 
     /**

@@ -46,9 +46,12 @@ Normalise each SQL source **inside the linter, before lexing**, using a
    `modifyDataType`, `addNotNullConstraint`, `dropNotNullConstraint`,
    `addDefaultValue`, `dropDefaultValue`, `addForeignKeyConstraint`,
    `addUniqueConstraint`, `addCheckConstraint`, `addPrimaryKey`,
-   `dropPrimaryKey`, `createSequence` and `dropSequence`. A structured type
-   that is not rendered, or one missing a required attribute, contributes no
-   source rather than invalid SQL.
+   `dropPrimaryKey`, `createSequence`, `dropSequence`, `renameTable`,
+   `dropTable`, `dropView`, `renameView`, `dropForeignKeyConstraint`,
+   `dropUniqueConstraint`, `addAutoIncrement`, `addLookupTable`,
+   `mergeColumns` and `dropAllForeignKeyConstraints`. A structured type that is
+   not rendered, or one missing a required attribute, contributes no source
+   rather than invalid SQL.
 4. **Rules stay polymorphic over the SQL.** No rule knows about properties,
    modifySql or change types; it sees the normalised SQL and its statement list.
 
@@ -80,8 +83,8 @@ Positive:
 Limits / deferred:
 
 - **Change-type coverage is partial.** The renderers above cover the production
-  DDL change types, but other structured types (`createView`, `loadData`,
-  `addLookupTable`, `mergeColumns`, ...) still contribute no source and are
+  table/view DDL change types, but other structured types (`createView`,
+  `loadData`, `createProcedure`, ...) still contribute no source and are
   invisible to token rules. Extend `ChangelogModel.structuredSql` as rules need
   them.
 - **Structured SQL is approximate.** A renderer emits the PostgreSQL shape the

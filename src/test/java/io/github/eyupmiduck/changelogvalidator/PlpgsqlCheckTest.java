@@ -1,11 +1,9 @@
 package io.github.eyupmiduck.changelogvalidator;
 
-import io.github.eyupmiduck.changelogvalidator.testing.PostgresTestBase;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.images.builder.ImageFromDockerfile;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -29,59 +27,17 @@ class PlpgsqlCheckTest {
     private static Connection connection;
 
     /**
-     * The Debian base image to build the plpgsql_check image on: the tag of the
-     * {@code postgres.image} the tests run against, with any variant suffix
-     * removed (for example {@code 19rc1-alpine} to {@code 19rc1}). The
-     * {@code -alpine} tag the other tests use has no {@code plpgsql_check}
-     * package, so the base is the matching Debian image.
-     */
-    private static String baseImage() {
-        return "postgres:" + baseTag();
-    }
-
-    private static String baseTag() {
-        return baseTag(System.getProperty(
-                PostgresTestBase.POSTGRES_IMAGE_PROPERTY, PostgresTestBase.DEFAULT_POSTGRES_IMAGE));
-    }
-
-    /**
      * Returns the version tag of an image reference such as {@code
      * postgres:19rc1-alpine} or {@code postgres:19rc1-alpine@sha256:...}, with
      * any variant suffix removed. A digest is not part of the tag.
      */
     static String baseTag(String image) {
-        int digest = image.indexOf('@');
-        String withoutDigest = digest < 0 ? image : image.substring(0, digest);
-        int slash = withoutDigest.lastIndexOf('/');
-        int colon = withoutDigest.lastIndexOf(':');
-        String tag = colon > slash ? withoutDigest.substring(colon + 1) : "latest";
-        int suffix = tag.indexOf('-');
-        return suffix < 0 ? tag : tag.substring(0, suffix);
-    }
-
-    /**
-     * The major version, used for the Debian package name; a pre-release tag
-     * such as {@code 19rc1} yields {@code 19}.
-     */
-    private static String majorVersion() {
-        String tag = baseTag();
-        int end = 0;
-        while (end < tag.length() && Character.isDigit(tag.charAt(end))) {
-            end++;
-        }
-        return tag.substring(0, end);
+        return PlpgsqlCheckImage.baseTag(image);
     }
 
     @BeforeAll
     static void startDatabase() throws Exception {
-        postgres = new GenericContainer<>(new ImageFromDockerfile()
-                .withDockerfileFromBuilder(builder -> builder
-                        .from(baseImage())
-                        .run("apt-get update"
-                                + " && apt-get install -y --no-install-recommends postgresql-"
-                                + majorVersion() + "-plpgsql-check"
-                                + " && rm -rf /var/lib/apt/lists/*")
-                        .build()))
+        postgres = new GenericContainer<>(PlpgsqlCheckImage.requireAvailable())
                 .withEnv("POSTGRES_PASSWORD", "test")
                 .withEnv("POSTGRES_DB", "test")
                 .withExposedPorts(5432);
@@ -103,6 +59,39 @@ class PlpgsqlCheckTest {
                     CREATE FUNCTION checked.warned() RETURNS integer LANGUAGE plpgsql AS $$
                     BEGIN
                         RETURN missing_column + 1;
+                    END;
+                    $$""");
+            // The option would suppress every warning in this body. It must not
+            // be honoured, because that would bypass the fail-closed allow-list.
+            statement.execute("""
+                    CREATE FUNCTION checked.incomment_suppressed() RETURNS integer LANGUAGE plpgsql AS $$
+                    -- @plpgsql_check_options: without_warnings
+                    BEGIN
+                        RETURN missing_column + 1;
+                    END;
+                    $$""");
+            // The pragma can disable the analyser from inside the body; it is
+            // reported instead of silently muting a finding.
+            statement.execute("""
+                    CREATE FUNCTION checked.pragma_suppressed() RETURNS integer LANGUAGE plpgsql AS $$
+                    BEGIN
+                        PERFORM plpgsql_check_pragma('disable:check');
+                        RETURN missing_column + 1;
+                    END;
+                    $$""");
+            statement.execute("""
+                    CREATE FUNCTION checked.pragma_uppercase() RETURNS integer LANGUAGE plpgsql AS $$
+                    BEGIN
+                        PERFORM PLPGSQL_CHECK_PRAGMA('disable:check');
+                        RETURN missing_column + 1;
+                    END;
+                    $$""");
+            statement.execute("""
+                    CREATE FUNCTION checked.pragma_in_comment_or_string() RETURNS integer LANGUAGE plpgsql AS $$
+                    BEGIN
+                        -- plpgsql_check_pragma('disable:check') mentioned in a comment
+                        RAISE NOTICE '%', 'plpgsql_check_pragma in a string';
+                        RETURN 1;
                     END;
                     $$""");
             // A non-PL/pgSQL function must be skipped, not checked.
@@ -159,6 +148,15 @@ class PlpgsqlCheckTest {
             statement.execute("""
                     CREATE FUNCTION checked_fatal.uncompilable() RETURNS void LANGUAGE plpgsql AS $$
                     this is not valid plpgsql
+                    $$""");
+            // An unattached trigger function cannot be analysed, but must not be
+            // silent: its body is broken, which this check has to surface.
+            statement.execute("""
+                    CREATE FUNCTION checked.trigger_unattached_broken() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        NEW.updatd_at := pg_catalog.now();
+                        RETURN NEW;
+                    END;
                     $$""");
             // Two independent errors: fatal_errors => true stops after the
             // first, so collecting both proves it is off.
@@ -246,15 +244,51 @@ class PlpgsqlCheckTest {
 
     /**
      * A trigger function attached to no relation cannot be analysed (the
-     * analyser needs a trigger relation to resolve NEW/OLD), so it is skipped
-     * rather than failing the whole check.
+     * analyser needs a trigger relation to resolve NEW/OLD), so it is reported
+     * instead of silently skipped.
      */
     @Test
-    void skipsUnattachedTriggerFunctions() throws Exception {
+    void reportsUnattachedTriggerFunctions() throws Exception {
         List<PlpgsqlCheck.Finding> findings = PlpgsqlCheck.findFindings(connection, List.of("checked"));
 
-        assertTrue(findings.stream().noneMatch(finding -> finding.function().equals("trigger_unattached")),
-                () -> "trigger_unattached should be skipped; got: " + findings);
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("trigger_unattached")
+                        && finding.message().contains("not attached")),
+                () -> "trigger_unattached should be reported; got: " + findings);
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("trigger_unattached_broken")
+                        && finding.message().contains("not attached")),
+                () -> "the broken unattached trigger function should be reported; got: " + findings);
+    }
+
+    /**
+     * An in-body {@code @plpgsql_check_options} comment cannot suppress a
+     * warning.
+     */
+    @Test
+    void ignoreInBodySuppressionOptions() throws Exception {
+        List<PlpgsqlCheck.Finding> findings = PlpgsqlCheck.findFindings(connection, List.of("checked"));
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("incomment_suppressed")
+                        && finding.message().contains("missing_column")),
+                () -> "the in-comment option must not mute the warning; got: " + findings);
+    }
+
+    /**
+     * A {@code plpgsql_check_pragma} call is reported, because it could disable
+     * the analyser without a reviewed allow-list entry.
+     */
+    @Test
+    void reportsPlpgsqlCheckPragmaUsage() throws Exception {
+        List<PlpgsqlCheck.Finding> findings = PlpgsqlCheck.findFindings(connection, List.of("checked"));
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("pragma_suppressed")
+                        && finding.message().contains("plpgsql_check_pragma")),
+                () -> "the pragma usage should be reported; got: " + findings);
+        assertTrue(findings.stream().anyMatch(finding -> finding.function().equals("pragma_uppercase")
+                        && finding.message().contains("plpgsql_check_pragma")),
+                () -> "an uppercase pragma call should be reported; got: " + findings);
+        assertTrue(findings.stream().noneMatch(finding -> finding.function().equals("pragma_in_comment_or_string")
+                        && finding.message().contains("plpgsql_check_pragma")),
+                () -> "a mention in a comment or string must not be reported as a pragma call; got: " + findings);
     }
 
     /**
@@ -291,8 +325,16 @@ class PlpgsqlCheckTest {
     void acceptsWhitelistedFindings() throws Exception {
         PlpgsqlCheck.Report report = PlpgsqlCheck.check(connection, List.of("checked"),
                 List.of(new PlpgsqlCheck.AllowedFinding("checked", "warned", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "incomment_suppressed", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "pragma_suppressed", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "pragma_uppercase", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "pragma_in_comment_or_string",
+                                null, null, null),
                         new PlpgsqlCheck.AllowedFinding("checked", "broken_procedure", null, null, null),
-                        new PlpgsqlCheck.AllowedFinding("checked", "trigger_warned", null, null, null)));
+                        new PlpgsqlCheck.AllowedFinding("checked", "trigger_warned", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "trigger_unattached", null, null, null),
+                        new PlpgsqlCheck.AllowedFinding("checked", "trigger_unattached_broken",
+                                null, null, null)));
 
         assertTrue(report.isEmpty());
     }

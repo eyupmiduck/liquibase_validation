@@ -100,7 +100,12 @@ public final class SqlLexer {
 
     private static boolean isWhitespace(char character) {
         return character == ' ' || character == '\t' || character == '\n'
-                || character == '\r' || character == '\f' || character == '\u000B';
+                || character == '\r' || character == '\f' || character == '\u000B'
+                || character == '\uFEFF';
+    }
+
+    private static boolean isHorizontalWhitespace(char character) {
+        return character == ' ' || character == '\t' || character == '\uFEFF';
     }
 
     private static boolean isDigit(char character) {
@@ -160,7 +165,7 @@ public final class SqlLexer {
         } else if (current == '-' && peek(1) == '-') {
             end = endOfLine(position);
             int wordStart = start + 2;
-            while (wordStart < end && (sql.charAt(wordStart) == ' ' || sql.charAt(wordStart) == '\t')) {
+            while (wordStart < end && isHorizontalWhitespace(sql.charAt(wordStart))) {
                 wordStart++;
             }
             String word = wordAt(wordStart, end);
@@ -251,7 +256,7 @@ public final class SqlLexer {
             if (previous == '\n' || previous == '\r') {
                 return true;
             }
-            if (previous != ' ' && previous != '\t') {
+            if (!isHorizontalWhitespace(previous)) {
                 return false;
             }
         }

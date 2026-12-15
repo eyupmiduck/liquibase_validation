@@ -27,11 +27,11 @@ import java.util.stream.Stream;
  * system schemas are excluded, as are row data, OIDs, sequence
  * {@code last_value} and statistics, none of which are schema.
  *
- * <p>Coverage is intentionally partial: aggregates and window functions,
- * row-level security policies, rules, sequence ownership, column
- * storage/compression/statistics, inheritance, tablespaces, and user-defined
- * base or multirange types are not captured. See the README for the supported
- * object list and its limits, and
+ * <p>Coverage is intentionally partial: aggregates and window functions, rules,
+ * sequence ownership, column storage/compression/statistics, inheritance,
+ * tablespaces, user-defined base or multirange types, event triggers,
+ * publications and database-level grants are not captured. See the README for
+ * the supported object list and its limits, and
  * {@code docs/adr/0008-catalog-snapshot-scope.md} for the decision to keep this a
  * narrow helper for the upgrade and round-trip contracts rather than a general
  * schema-fingerprint utility.
@@ -72,6 +72,7 @@ public final class CatalogSnapshot {
 
     private static final List<String> QUERIES = List.of(
             schemaQuery(),
+            defaultAclQuery(),
             relationQuery(),
             columnQuery(),
             constraintQuery(),
@@ -81,6 +82,7 @@ public final class CatalogSnapshot {
             typeQuery(),
             functionQuery(),
             triggerQuery(),
+            policyQuery(),
             extensionQuery());
 
     private CatalogSnapshot() {
@@ -277,19 +279,47 @@ public final class CatalogSnapshot {
      * {@code aclexplode} cannot make two equivalent ACLs differ.
      */
     private static String acl(String column) {
-        return "COALESCE((SELECT jsonb_agg(jsonb_build_object("
+        return "COALESCE(" + aclEntries(column) + ", '[]'::jsonb)";
+    }
+
+    /**
+     * Like {@link #acl(String)}, but renders a NULL ACL or an explicit ACL
+     * equal to PostgreSQL's default ACL as {@code []}, so restoring privileges
+     * with REVOKE/GRANT does not look different from never having changed them.
+     */
+    private static String acl(String column, String defaultAcl) {
+        String actual = aclEntries(column);
+        String expected = aclEntries(defaultAcl);
+        return "CASE WHEN " + column + " IS NULL OR " + actual + " = " + expected
+                + " THEN '[]'::jsonb ELSE COALESCE(" + actual + ", '[]'::jsonb) END";
+    }
+
+    private static String aclEntries(String column) {
+        return "(SELECT jsonb_agg(jsonb_build_object("
                 + "'grantee', COALESCE(pg_get_userbyid(x.grantee), 'PUBLIC'), "
                 + "'privilege', x.privilege_type, 'grantable', x.is_grantable) "
                 + "ORDER BY COALESCE(pg_get_userbyid(x.grantee), 'PUBLIC'), x.privilege_type) "
-                + "FROM aclexplode(" + column + ") x), '[]'::jsonb)";
+                + "FROM aclexplode(" + column + ") x)";
     }
 
     private static String schemaQuery() {
         return "SELECT 'schema/' || n.nspname, jsonb_pretty(jsonb_build_object("
                 + "'owner', pg_get_userbyid(n.nspowner), "
-                + "'acl', " + acl("n.nspacl") + ", "
+                + "'acl', " + acl("n.nspacl", "acldefault('n', n.nspowner)") + ", "
                 + "'comment', obj_description(n.oid, 'pg_namespace'))) "
                 + "FROM pg_namespace n WHERE n.nspname = ANY (?)";
+    }
+
+    private static String defaultAclQuery() {
+        return "SELECT 'default_acl/' || pg_get_userbyid(d.defaclrole) || '/' "
+                + "|| COALESCE(n.nspname, 'global') || '/' || d.defaclobjtype::text, "
+                + "jsonb_pretty(jsonb_build_object("
+                + "'role', pg_get_userbyid(d.defaclrole), "
+                + "'schema', n.nspname, "
+                + "'object_type', d.defaclobjtype::text, "
+                + "'acl', " + acl("d.defaclacl") + ")) "
+                + "FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace "
+                + "WHERE d.defaclnamespace = 0 OR n.nspname = ANY (?)";
     }
 
     private static String relationQuery() {
@@ -298,12 +328,15 @@ public final class CatalogSnapshot {
                 + "WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' WHEN 'f' THEN 'foreign_table' END, "
                 + "'owner', pg_get_userbyid(c.relowner), "
                 + "'persistence', c.relpersistence, "
+                + "'row_security', c.relrowsecurity, "
+                + "'force_row_security', c.relforcerowsecurity, "
+                + "'replica_identity', c.relreplident, "
                 + "'view_definition', CASE WHEN c.relkind IN ('v', 'm') "
                 + "THEN " + lines("pg_get_viewdef(c.oid, true)") + " END, "
                 + "'partition_key', CASE WHEN c.relkind = 'p' THEN pg_get_partkeydef(c.oid) END, "
                 + "'partition_bound', CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound, c.oid) END, "
                 + "'options', to_jsonb(c.reloptions), "
-                + "'acl', " + acl("c.relacl") + ", "
+                + "'acl', " + acl("c.relacl", "acldefault('r', c.relowner)") + ", "
                 + "'comment', obj_description(c.oid, 'pg_class'))) "
                 + "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                 + "WHERE n.nspname = ANY (?) AND c.relkind IN ('r', 'p', 'v', 'm', 'f')";
@@ -318,6 +351,7 @@ public final class CatalogSnapshot {
                 + "'collation', CASE WHEN a.attcollation <> t.typcollation "
                 + "THEN (SELECT col.collname FROM pg_collation col WHERE col.oid = a.attcollation) END, "
                 + "'default', pg_get_expr(ad.adbin, ad.adrelid), "
+                + "'acl', " + acl("a.attacl", "acldefault('c', c.relowner)") + ", "
                 + "'comment', col_description(c.oid, a.attnum))) "
                 + "FROM pg_attribute a "
                 + "JOIN pg_class c ON c.oid = a.attrelid "
@@ -329,7 +363,14 @@ public final class CatalogSnapshot {
     }
 
     private static String constraintQuery() {
-        return "SELECT 'constraint/' || n.nspname || '.' || c.relname || '.' || con.conname, "
+        // PostgreSQL 18 stores a named NOT NULL constraint per column. RENAME
+        // COLUMN updates its definition but not conname, so key it by the table
+        // and column instead: a renamed column then matches a fresh build that
+        // generated a different constraint name. The name is not part of the
+        // document, because it is exactly what differs.
+        return "SELECT CASE WHEN con.contype = 'n' "
+                + "THEN 'constraint/' || n.nspname || '.' || c.relname || '.' || a.attname || '/not_null' "
+                + "ELSE 'constraint/' || n.nspname || '.' || c.relname || '.' || con.conname END, "
                 + "jsonb_pretty(jsonb_build_object("
                 + "'type', con.contype, "
                 + "'definition', pg_get_constraintdef(con.oid, true), "
@@ -340,7 +381,10 @@ public final class CatalogSnapshot {
                 + "FROM pg_constraint con "
                 + "JOIN pg_class c ON c.oid = con.conrelid "
                 + "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                + "WHERE n.nspname = ANY (?)";
+                + "LEFT JOIN pg_attribute a ON con.contype = 'n' "
+                + "AND a.attrelid = con.conrelid AND a.attnum = con.conkey[1] "
+                + "WHERE n.nspname = ANY (?) "
+                + "AND (con.contype <> 'n' OR (a.attnum IS NOT NULL AND NOT a.attisdropped))";
     }
 
     private static String indexQuery() {
@@ -363,7 +407,7 @@ public final class CatalogSnapshot {
                 + "'start', s.seqstart, 'increment', s.seqincrement, "
                 + "'min', s.seqmin, 'max', s.seqmax, 'cache', s.seqcache, 'cycle', s.seqcycle, "
                 + "'owner', pg_get_userbyid(c.relowner), "
-                + "'acl', " + acl("c.relacl") + ", "
+                + "'acl', " + acl("c.relacl", "acldefault('s', c.relowner)") + ", "
                 + "'comment', obj_description(c.oid, 'pg_class'))) "
                 + "FROM pg_sequence s "
                 + "JOIN pg_class c ON c.oid = s.seqrelid "
@@ -377,7 +421,7 @@ public final class CatalogSnapshot {
                 + "'not_null', t.typnotnull, "
                 + "'default', t.typdefault, "
                 + "'owner', pg_get_userbyid(t.typowner), "
-                + "'acl', " + acl("t.typacl") + ", "
+                + "'acl', " + acl("t.typacl", "acldefault('T', t.typowner)") + ", "
                 + "'comment', obj_description(t.oid, 'pg_type'), "
                 + "'constraints', COALESCE((SELECT jsonb_agg(jsonb_build_object("
                 + "'name', con.conname, 'definition', pg_get_constraintdef(con.oid, true)) ORDER BY con.conname) "
@@ -390,6 +434,7 @@ public final class CatalogSnapshot {
         return "SELECT 'type/' || n.nspname || '.' || t.typname, jsonb_pretty(jsonb_build_object("
                 + "'typtype', t.typtype, "
                 + "'owner', pg_get_userbyid(t.typowner), "
+                + "'acl', " + acl("t.typacl", "acldefault('T', t.typowner)") + ", "
                 + "'comment', obj_description(t.oid, 'pg_type'), "
                 + "'attributes', CASE WHEN t.typtype = 'c' THEN (SELECT jsonb_agg(jsonb_build_object("
                 + "'name', a.attname, 'type', format_type(a.atttypid, a.atttypmod)) ORDER BY a.attnum) "
@@ -401,7 +446,8 @@ public final class CatalogSnapshot {
                 + "JOIN pg_namespace n ON n.oid = t.typnamespace "
                 + "LEFT JOIN pg_class c ON c.oid = t.typrelid "
                 + "LEFT JOIN pg_range r ON r.rngtypid = t.oid "
-                + "WHERE n.nspname = ANY (?) AND (t.typtype IN ('e', 'r') OR (t.typtype = 'c' AND c.relkind = 'c'))";
+                + "WHERE n.nspname = ANY (?) AND (t.typtype IN ('e', 'r') "
+                + "OR (t.typtype = 'c' AND c.relkind IN ('c', 'r', 'p')))";
     }
 
     private static String functionQuery() {
@@ -422,7 +468,7 @@ public final class CatalogSnapshot {
                 + "'security_definer', p.prosecdef, 'leakproof', p.proleakproof, "
                 + "'parallel', p.proparallel, 'cost', p.procost, 'rows', p.prorows, "
                 + "'owner', pg_get_userbyid(p.proowner), "
-                + "'acl', " + acl("p.proacl") + ", "
+                + "'acl', " + acl("p.proacl", "acldefault('f', p.proowner)") + ", "
                 + "'comment', obj_description(p.oid, 'pg_proc'), "
                 + "'definition', " + lines("pg_get_functiondef(p.oid)") + ")) "
                 + "FROM pg_proc p "
@@ -442,6 +488,23 @@ public final class CatalogSnapshot {
                 + "JOIN pg_class c ON c.oid = t.tgrelid "
                 + "JOIN pg_namespace n ON n.oid = c.relnamespace "
                 + "WHERE n.nspname = ANY (?) AND NOT t.tgisinternal";
+    }
+
+    private static String policyQuery() {
+        return "SELECT 'policy/' || n.nspname || '.' || c.relname || '.' || p.polname, "
+                + "jsonb_pretty(jsonb_build_object("
+                + "'command', p.polcmd, "
+                + "'permissive', p.polpermissive, "
+                + "'roles', COALESCE((SELECT jsonb_agg(CASE WHEN r.role_oid = 0 THEN 'PUBLIC' "
+                + "ELSE pg_get_userbyid(r.role_oid) END ORDER BY r.role_oid) "
+                + "FROM unnest(p.polroles) AS r(role_oid)), '[]'::jsonb), "
+                + "'using', pg_get_expr(p.polqual, p.polrelid), "
+                + "'check', pg_get_expr(p.polwithcheck, p.polrelid), "
+                + "'comment', obj_description(p.oid, 'pg_policy'))) "
+                + "FROM pg_policy p "
+                + "JOIN pg_class c ON c.oid = p.polrelid "
+                + "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                + "WHERE n.nspname = ANY (?)";
     }
 
     private static String extensionQuery() {

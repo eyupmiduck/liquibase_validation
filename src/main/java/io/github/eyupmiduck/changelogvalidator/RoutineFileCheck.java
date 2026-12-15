@@ -168,7 +168,7 @@ public final class RoutineFileCheck {
                                       List<Violation> violations) {
         List<Drop> drops;
         try {
-            drops = drops(Files.readString(file));
+            drops = drops(SqlTextFiles.readUtf8(file));
         } catch (IOException e) {
             violations.add(new Violation(file, 1, "cannot analyse the SQL file: " + e.getMessage()));
             return;

@@ -26,11 +26,13 @@ distributed, how `ddl_utils` runs the linter, and how rules are versioned.
    dependencies**; hand-roll argument parsing for the small flag set (`--config`, `--whitelist`, `--fail-on`,
    `--reporter`).
 
-2. **CLI in the same artifact, distributed as a release asset.** Provide a
+2. **CLI in the same artifact, published as a `cli` classifier.** Provide a
    `LinterCli` main class. The release workflow builds a shaded, executable jar (`maven-shade-plugin`, classifier `cli`,
-   `Main-Class` set) and attaches it to
-   the GitHub Release, so external users can download it without GitHub Packages
-   authentication. The library API remains the primary interface.
+   `Main-Class` set) and publishes it
+   to GitHub Packages alongside the library and `tests` classifier jars; no
+   GitHub Release asset is created. Consumers fetch it through the same
+   authenticated Maven repository as the library. The library API remains the
+   primary interface.
 
 3. **`ddl_utils` runs the linter as a `verify` gate via the CLI.** Bind
    `exec-maven-plugin` (`exec:java`, `LinterCli` on the classpath) in `verify`
@@ -45,8 +47,14 @@ distributed, how `ddl_utils` runs the linter, and how rules are versioned.
    versions and absorb accepted violations through the per-module whitelist. No
    separate rule-set artifact in v1.
 
-5. **Release flow is unchanged** (bump the POM, merge, tag `vX.Y.Z`); the
-   workflow additionally publishes the CLI jar asset.
+5. **Release flow** remains bump the POM, merge to `main`, wait for the
+   commit's `build` check to pass, then push tag `vX.Y.Z`. `Publish` verifies
+   that the tag is `v` + the POM version, that the tag commit is an ancestor of
+   `origin/main`, and that the commit's Build check is green; the token-free
+   verify job runs the full test suite and generates the CycloneDX SBOM, then
+   the protected deploy job publishes the library, `tests` and `cli` jars with
+   `packages: write`. The workflow does not attach a CLI jar to a GitHub
+   Release.
 
 ## Alternatives considered
 

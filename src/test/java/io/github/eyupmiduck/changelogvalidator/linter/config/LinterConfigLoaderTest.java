@@ -37,6 +37,19 @@ class LinterConfigLoaderTest {
     }
 
     /**
+     * An explicitly configured path that is missing fails instead of falling
+     * back to defaults, while the implicit loader keeps its default fallback.
+     */
+    @Test
+    void loadRequiredFailsForAMissingExplicitFile() throws IOException {
+        Path missing = tempDir.resolve("missing.yml");
+
+        IOException failure = assertThrows(IOException.class, () -> LinterConfigLoader.loadRequired(missing));
+        assertTrue(failure.getMessage().contains("config file not found"), failure.getMessage());
+        assertEquals(LinterConfig.defaults(), LinterConfigLoader.load(missing));
+    }
+
+    /**
      * Every field is parsed, including a scalar and a mapping rule entry.
      */
     @Test

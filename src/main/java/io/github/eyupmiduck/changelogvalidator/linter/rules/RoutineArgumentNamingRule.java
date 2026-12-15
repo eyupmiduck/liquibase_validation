@@ -7,7 +7,6 @@ import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.model.RoutineBodies;
-import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -160,10 +159,10 @@ public final class RoutineArgumentNamingRule implements Rule {
 
     private void collect(List<SqlUnit> units, List<Violation> violations) {
         for (SqlUnit unit : units) {
-            if (unit.source().kind() != SqlSource.Kind.ROUTINE_BODY || !RuleSupport.appliesToPostgres(unit)) {
+            if (!RuleSupport.appliesToPostgres(unit)) {
                 continue;
             }
-            for (RoutineBodies.Body body : RoutineBodies.find(List.of(unit))) {
+            for (RoutineBodies.Body body : RuleSupport.routineBodies(unit)) {
                 for (RoutineBodies.Parameter parameter : body.parameters()) {
                     String prefix = switch (parameter.mode()) {
                         case IN, VARIADIC -> "i_";

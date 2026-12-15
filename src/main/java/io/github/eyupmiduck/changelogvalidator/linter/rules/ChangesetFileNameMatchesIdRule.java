@@ -43,6 +43,9 @@ public final class ChangesetFileNameMatchesIdRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
+        if (!RuleSupport.appliesToPostgres(context.changeSet())) {
+            return List.of();
+        }
         String id = context.changeSet().id();
         if (!ChangelogNaming.isNumbered(id)) {
             return List.of();
