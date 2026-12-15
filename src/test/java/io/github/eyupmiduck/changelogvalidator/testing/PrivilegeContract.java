@@ -106,6 +106,19 @@ public abstract class PrivilegeContract extends PostgresTestBase {
     }
 
     /**
+     * Whether the grant changeset's rollback must restore {@code PUBLIC}
+     * {@code EXECUTE} on each routine whose forward revoked it. Projects that
+     * created every routine after revoking {@code PUBLIC} through database-wide
+     * default privileges keep routines revoked on rollback, so they return
+     * {@code false}.
+     *
+     * @return {@code true} by default
+     */
+    protected boolean restoresPublicRoutineExecuteOnRollback() {
+        return true;
+    }
+
+    /**
      * No routine in the configured schemas is executable by {@code PUBLIC}, and
      * at least one routine was inspected.
      *
@@ -228,7 +241,8 @@ public abstract class PrivilegeContract extends PostgresTestBase {
     @Test
     void grantRollbackMirrorsTheForwardGrants() throws Exception {
         GrantAssertions.assertGrantRollbackMirrors(
-                grantForwardResource(), callerRole(), grantRollbackResource());
+                grantForwardResource(), callerRole(), grantRollbackResource(),
+                restoresPublicRoutineExecuteOnRollback());
     }
 
     /**

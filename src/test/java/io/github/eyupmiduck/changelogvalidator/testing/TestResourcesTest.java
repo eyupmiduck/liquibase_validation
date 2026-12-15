@@ -44,6 +44,7 @@ class TestResourcesTest {
                 TestResources.read("testing/grants-objects-rollback-missing.sql"),
                 TestResources.read("testing/grants-objects-rollback-stale.sql"),
                 TestResources.read("testing/grants-objects-rollback.sql"),
+                TestResources.read("testing/grants-rollback-no-public.sql"),
                 TestResources.read("testing/grants-rollback-one.sql"),
                 TestResources.read("testing/grants-rollback-public-missing.sql"),
                 TestResources.read("testing/grants-rollback-stale.sql"),

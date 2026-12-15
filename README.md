@@ -1061,7 +1061,9 @@ before its routine READMEs are complete.
   false)
 - the grant changeset rollback mirrors the forward grants for routines,
   schemas, types/domains, tables and sequences, and has no stale revoke or stale
-  `PUBLIC` restore
+  `PUBLIC` restore; override `restoresPublicRoutineExecuteOnRollback()` to return
+  `false` when database-wide default privileges created the routines already
+  without `PUBLIC` `EXECUTE`, so the rollback must not restore it
 
 `applicationTypes()` is the configured type/domain list and must be non-empty.
 The routine checks fail when the routine schemas contain no routine. The default

@@ -156,6 +156,15 @@ class GrantAssertionsTest extends PostgresTestBase {
         GrantAssertions.assertGrantRollbackMirrors(
                 "testing/grants-objects-forward.sql", "app_caller",
                 "testing/grants-objects-rollback.sql");
+        GrantAssertions.assertGrantRollbackMirrors(
+                "testing/grants-forward.sql", "app_caller",
+                "testing/grants-rollback-no-public.sql", false);
+        AssertionError unexpectedPublic = assertThrows(AssertionError.class,
+                () -> GrantAssertions.assertGrantRollbackMirrors(
+                        "testing/grants-forward.sql", "app_caller",
+                        "testing/grants-rollback.sql", false));
+        assertTrue(unexpectedPublic.getMessage().contains("PUBLIC"),
+                () -> "the PUBLIC-wide restore should be rejected: " + unexpectedPublic.getMessage());
 
         AssertionError objectMissing = assertThrows(AssertionError.class,
                 () -> GrantAssertions.assertGrantRollbackMirrors(

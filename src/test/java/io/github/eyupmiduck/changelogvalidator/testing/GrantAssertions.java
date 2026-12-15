@@ -334,6 +334,26 @@ public final class GrantAssertions {
      */
     public static void assertGrantRollbackMirrors(String forwardResource, String callerRole,
                                                   String rollbackResource) throws IOException {
+        assertGrantRollbackMirrors(forwardResource, callerRole, rollbackResource, true);
+    }
+
+    /**
+     * Like {@link #assertGrantRollbackMirrors(String, String, String)}, with an
+     * explicit choice whether a forward {@code REVOKE ... FROM public} on a
+     * routine must be restored by the rollback. Projects that revoke PUBLIC
+     * through database-wide default privileges before creating routines keep the
+     * routines revoked on rollback, so they pass {@code false}.
+     *
+     * @param forwardResource         the forward grant script classpath resource
+     * @param callerRole              the role the forward grants to
+     * @param rollbackResource        the rollback grant script classpath resource
+     * @param restoreRoutinePublic    whether the rollback must restore PUBLIC
+     *                                routine EXECUTE grants
+     * @throws IOException if a resource cannot be read
+     */
+    public static void assertGrantRollbackMirrors(String forwardResource, String callerRole,
+                                                  String rollbackResource, boolean restoreRoutinePublic)
+            throws IOException {
         String caller = Pattern.quote(callerRole);
         assertMirrors(forwardResource,
                 "GRANT EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+TO " + caller + ";",
@@ -341,12 +361,20 @@ public final class GrantAssertions {
                 "REVOKE EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+FROM " + caller + ";",
                 "every function granted to " + callerRole + " should be revoked in the rollback",
                 "the rollback revokes a function that the forward does not grant to " + callerRole);
-        assertMirrors(forwardResource,
-                "REVOKE EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+FROM public;",
-                rollbackResource,
-                "GRANT EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+TO public;",
-                "every function revoked from PUBLIC should have its PUBLIC grant restored",
-                "the rollback grants PUBLIC a function that the forward does not revoke");
+        if (restoreRoutinePublic) {
+            assertMirrors(forwardResource,
+                    "REVOKE EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+FROM public;",
+                    rollbackResource,
+                    "GRANT EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+TO public;",
+                    "every function revoked from PUBLIC should have its PUBLIC grant restored",
+                    "the rollback grants PUBLIC a function that the forward does not revoke");
+        } else {
+            Set<String> restored = extract(rollbackResource,
+                    "GRANT EXECUTE ON (?:FUNCTION|PROCEDURE)\\s+(.*?)\\s+TO public;");
+            assertTrue(restored.isEmpty(),
+                    () -> "the rollback restores PUBLIC EXECUTE on routines that default privileges keep revoked: "
+                            + restored);
+        }
         assertObjectGrantsMirrored(forwardResource, callerRole, rollbackResource);
     }
 
