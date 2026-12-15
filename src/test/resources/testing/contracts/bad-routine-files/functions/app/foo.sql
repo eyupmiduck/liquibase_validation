@@ -1,0 +1,1 @@
+CREATE OR REPLACE FUNCTION app.not_foo() RETURNS integer LANGUAGE sql AS 'SELECT 1';

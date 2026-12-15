@@ -190,6 +190,31 @@ public final class ChangelogValidator {
     }
 
     /**
+     * Counts the changeSet ids the naming check can inspect in the changelog
+     * graph rooted at {@code masterChangelog}: every {@code <changeSet>} in an
+     * XML changelog plus every changeset in a formatted SQL changelog. A raw SQL
+     * file reached through {@code includeAll} is one generated change, not a
+     * project-chosen id, so it is not counted.
+     *
+     * @param changelogRoot   the changelog root, used to resolve includes
+     * @param masterChangelog the master changelog file to traverse
+     * @return the number of inspectable changeSet ids
+     * @throws IOException if a changelog file cannot be read
+     */
+    public static int countChangeSets(Path changelogRoot, Path masterChangelog) throws IOException {
+        Path root = changelogRoot.toAbsolutePath().normalize();
+        Reachable reachable = parsedReachableChangelogFiles(root, masterChangelog);
+        int count = 0;
+        for (Document document : reachable.xmlFiles().values()) {
+            count += document.getElementsByTagNameNS("*", "changeSet").getLength();
+        }
+        for (List<ChangeSet> changeSets : reachable.parsedSql().values()) {
+            count += changeSets.size();
+        }
+        return count;
+    }
+
+    /**
      * Finds {@code .sql} files under {@code changelogRoot} that no changelog
      * file reachable from {@code masterChangelog} references, either via a
      * {@code <sqlFile>} element or as the external body of a

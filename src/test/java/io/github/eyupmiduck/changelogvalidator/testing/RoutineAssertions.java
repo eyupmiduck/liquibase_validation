@@ -67,6 +67,8 @@ public final class RoutineAssertions {
     public static void assertRoutinesPassPlpgsqlCheck(Connection connection, Collection<String> schemas,
                                                       List<PlpgsqlCheck.AllowedFinding> allowed)
             throws SQLException {
+        assertTrue(PlpgsqlCheck.countAnalysedRoutines(connection, schemas) > 0,
+                () -> "no PL/pgSQL routines found in " + schemas);
         PlpgsqlCheck.Report report = PlpgsqlCheck.check(connection, schemas, allowed);
         assertEquals(List.of(), report.unexpected(),
                 () -> "unexpected plpgsql_check findings:\n" + report.unexpected().stream()

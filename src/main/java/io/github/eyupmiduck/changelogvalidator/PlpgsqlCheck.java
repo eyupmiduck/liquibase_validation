@@ -227,6 +227,54 @@ public final class PlpgsqlCheck {
     }
 
     /**
+     * Counts the PL/pgSQL routines in {@code schemas}, so a contract can fail
+     * when a misconfigured schema would otherwise pass vacuously.
+     *
+     * @param connection an open connection to the database
+     * @param schemas    the schemas whose routines are counted
+     * @return the number of PL/pgSQL functions and procedures, including
+     *         unattached trigger functions and excluding extension-owned routines
+     * @throws SQLException             if the catalog cannot be read
+     * @throws IllegalArgumentException if {@code schemas} is empty or names a
+     *                                  schema that does not exist
+     */
+    public static int countAnalysedRoutines(Connection connection, Collection<String> schemas) throws SQLException {
+        String[] names = schemaNames(schemas);
+        Array schemaArray = connection.createArrayOf("text", names);
+        try {
+            assertSchemasExist(connection, schemaArray, names);
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    SELECT count(*)::int
+                    FROM pg_catalog.pg_proc AS p
+                    JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                    JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
+                    WHERE n.nspname = ANY (?)
+                      AND p.prokind IN ('f', 'p')
+                      AND l.lanname = 'plpgsql'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM pg_catalog.pg_depend AS d
+                          WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                            AND d.objid = p.oid
+                            AND d.deptype = 'e'
+                      )
+                    """)) {
+                statement.setArray(1, schemaArray);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    resultSet.next();
+                    return resultSet.getInt(1);
+                }
+            }
+        } finally {
+            try {
+                schemaArray.free();
+            } catch (SQLException ignored) {
+                // A cleanup failure must not mask the count or validation error.
+            }
+        }
+    }
+
+    /**
      * Checks the functions and procedures in {@code schemas} against the
      * allow-list and reports findings no entry accepted and entries that matched
      * nothing.

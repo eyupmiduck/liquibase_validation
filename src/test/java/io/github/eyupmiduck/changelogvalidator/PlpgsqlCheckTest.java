@@ -5,7 +5,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.images.builder.ImageFromDockerfile;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -29,59 +28,17 @@ class PlpgsqlCheckTest {
     private static Connection connection;
 
     /**
-     * The Debian base image to build the plpgsql_check image on: the tag of the
-     * {@code postgres.image} the tests run against, with any variant suffix
-     * removed (for example {@code 19rc1-alpine} to {@code 19rc1}). The
-     * {@code -alpine} tag the other tests use has no {@code plpgsql_check}
-     * package, so the base is the matching Debian image.
-     */
-    private static String baseImage() {
-        return "postgres:" + baseTag();
-    }
-
-    private static String baseTag() {
-        return baseTag(System.getProperty(
-                PostgresTestBase.POSTGRES_IMAGE_PROPERTY, PostgresTestBase.DEFAULT_POSTGRES_IMAGE));
-    }
-
-    /**
      * Returns the version tag of an image reference such as {@code
      * postgres:19rc1-alpine} or {@code postgres:19rc1-alpine@sha256:...}, with
      * any variant suffix removed. A digest is not part of the tag.
      */
     static String baseTag(String image) {
-        int digest = image.indexOf('@');
-        String withoutDigest = digest < 0 ? image : image.substring(0, digest);
-        int slash = withoutDigest.lastIndexOf('/');
-        int colon = withoutDigest.lastIndexOf(':');
-        String tag = colon > slash ? withoutDigest.substring(colon + 1) : "latest";
-        int suffix = tag.indexOf('-');
-        return suffix < 0 ? tag : tag.substring(0, suffix);
-    }
-
-    /**
-     * The major version, used for the Debian package name; a pre-release tag
-     * such as {@code 19rc1} yields {@code 19}.
-     */
-    private static String majorVersion() {
-        String tag = baseTag();
-        int end = 0;
-        while (end < tag.length() && Character.isDigit(tag.charAt(end))) {
-            end++;
-        }
-        return tag.substring(0, end);
+        return PlpgsqlCheckImage.baseTag(image);
     }
 
     @BeforeAll
     static void startDatabase() throws Exception {
-        postgres = new GenericContainer<>(new ImageFromDockerfile()
-                .withDockerfileFromBuilder(builder -> builder
-                        .from(baseImage())
-                        .run("apt-get update"
-                                + " && apt-get install -y --no-install-recommends postgresql-"
-                                + majorVersion() + "-plpgsql-check"
-                                + " && rm -rf /var/lib/apt/lists/*")
-                        .build()))
+        postgres = new GenericContainer<>(PlpgsqlCheckImage.name())
                 .withEnv("POSTGRES_PASSWORD", "test")
                 .withEnv("POSTGRES_DB", "test")
                 .withExposedPorts(5432);
