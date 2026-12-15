@@ -23,6 +23,23 @@ class RegistryCredentialsTest {
     }
 
     /**
+     * The string form redacts the token, so logging credentials or printing a
+     * failed assertion cannot leak it.
+     */
+    @Test
+    void redactsThePasswordFromToString() {
+        RegistryCredentials credentials = new RegistryCredentials("octocat", "ghp_secret");
+
+        String rendered = credentials.toString();
+
+        assertFalse(rendered.contains("ghp_secret"), rendered);
+        assertTrue(rendered.contains("<redacted>"), rendered);
+        assertTrue(rendered.contains("octocat"), rendered);
+        assertTrue(RegistryCredentials.none().toString().contains("<none>"),
+                "absent credentials should be explicit");
+    }
+
+    /**
      * The environment variables win when both a username and a token are set.
      */
     @Test

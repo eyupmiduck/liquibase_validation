@@ -197,6 +197,19 @@ public record RegistryCredentials(String username, String password) {
     }
 
     /**
+     * Returns a description that never prints the token, so a log line or a
+     * failed assertion cannot write a {@code packages:write} credential into a
+     * Surefire report.
+     *
+     * @return a description with the password redacted
+     */
+    @Override
+    public String toString() {
+        return "RegistryCredentials[username=" + username
+                + ", password=" + (password == null ? "<none>" : "<redacted>") + "]";
+    }
+
+    /**
      * Returns whether both a username and a password are present.
      *
      * @return {@code true} when the credentials are usable
