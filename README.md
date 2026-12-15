@@ -49,8 +49,8 @@ analyse PL/pgSQL routines with the `plpgsql_check` extension.
   [tokenizer](#tokenizer) sections.
 - `io.github.eyupmiduck.changelogvalidator.testing` — shared test support,
   published under the `tests` classifier: a Testcontainers `PostgresTestBase`
-  (shared container, migrated template database, per-class clone, introspection
-  and SQLSTATE helpers, and a `ProjectProfile` carrying the
+  (one container per image, a migrated template per configuration, per-class
+  clone, introspection and SQLSTATE helpers, and a `ProjectProfile` carrying the
   database/changelog `Configuration` plus the managed and routine schemas,
   caller role and rollback directories), a classpath `ChangelogTestSupport`,
   `TestResources`, the `ChangelogAssertions`/`RoutineAssertions` helpers,

@@ -21,23 +21,25 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
-import java.util.Collection;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Base class for tests that need a migrated PostgreSQL database.
  *
- * <p>A single PostgreSQL container is shared by all tests. On first use, the
- * roles must already exist (the custom image's init script creates them) and the
- * Liquibase changelog is applied once to a template database, connecting as the
- * owner role (like a real deployment). Each test class then gets its own private
- * database, created cheaply with {@code CREATE DATABASE ... TEMPLATE ...}, and
- * connects to it as the test role. The private database is dropped after the
- * class finishes.
+ * <p>One PostgreSQL container is shared per image, and one template database is
+ * prepared per distinct {@link Configuration configuration} (database, roles,
+ * master and fixture changelogs, tracking tables and extension hook) and image,
+ * connecting as the owner role like a real deployment. A later class whose
+ * configuration differs but whose database name is the same therefore gets its
+ * own template instead of silently cloning the first class's migrated schema.
+ * Each test class then gets its own private database, created cheaply with
+ * {@code CREATE DATABASE ... TEMPLATE ...}, and connects to it as the test role.
+ * The private database is dropped after the class finishes.
  *
  * <p>A subclass supplies the project-specific values by overriding
  * {@link #projectProfile()} with one constant: it carries the
@@ -80,7 +82,21 @@ public abstract class PostgresTestBase {
      * The PostgreSQL image the tests run against when the property is unset.
      */
     public static final String DEFAULT_POSTGRES_IMAGE = "postgres:17-alpine";
-    private static PostgreSQLContainer postgres;
+
+    /**
+     * The one container per image, shared by every test class in the JVM.
+     */
+    private static final Map<String, PostgreSQLContainer> CONTAINERS = new ConcurrentHashMap<>();
+
+    /**
+     * The prepared template database per configuration/image fingerprint.
+     */
+    private static final Map<String, String> TEMPLATES = new ConcurrentHashMap<>();
+
+    /**
+     * This test class's container, selected by its image.
+     */
+    private PostgreSQLContainer postgres;
     /**
      * jOOQ context connected to this test class's private database.
      */
@@ -235,8 +251,28 @@ public abstract class PostgresTestBase {
         assertSqlState("23514", call);
     }
 
-    private static String templateDatabaseName(Configuration configuration) {
-        return configuration.databaseName() + "_template";
+    /**
+     * A fingerprint of everything that determines a template's contents. The
+     * extension hook is compared by identity because its behavior cannot be
+     * inspected; a consumer declares its configuration once, as a constant.
+     */
+    private static String templateKey(Configuration configuration, String image) {
+        return image + "|" + configuration.databaseName() + "|" + configuration.ownerUser()
+                + "|" + configuration.testUser() + "|" + configuration.masterResource()
+                + "|" + configuration.databaseChangeLogTable()
+                + "|" + configuration.databaseChangeLogLockTable()
+                + "|" + configuration.fixturesResource()
+                + "|" + System.identityHashCode(configuration.extensionInstaller());
+    }
+
+    private static String templateDatabaseName(Configuration configuration, String image) {
+        String hash = UUID.nameUUIDFromBytes(templateKey(configuration, image)
+                .getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+        String name = configuration.databaseName() + "_tpl_" + hash.substring(0, 24);
+        if (name.length() <= 63) {
+            return name;
+        }
+        return "tpl_" + hash;
     }
 
     /**
@@ -514,20 +550,26 @@ public abstract class PostgresTestBase {
     }
 
     /**
-     * Starts the shared container and prepares the migrated template database
-     * once per JVM.
+     * Selects this class's image container, prepares its configuration's
+     * template once per JVM, and creates this class's private database from it.
      */
     @BeforeAll
     void startContainerAndCreateTestDatabase() throws Exception {
         Configuration configuration = configuration();
+        String image = postgresImage();
+        String template = templateDatabaseName(configuration, image);
+        String key = templateKey(configuration, image);
         synchronized (PostgresTestBase.class) {
+            postgres = CONTAINERS.get(image);
+            boolean created = false;
             if (postgres == null) {
-                postgres = new PostgreSQLContainer(DockerImageName.parse(postgresImage())
+                postgres = new PostgreSQLContainer(DockerImageName.parse(image)
                         .asCompatibleSubstituteFor("postgres"))
                         .withDatabaseName(configuration.databaseName());
                 try {
                     postgres.start();
-                    prepareTemplateDatabase(configuration);
+                    CONTAINERS.put(image, postgres);
+                    created = true;
                 } catch (Exception e) {
                     // Leave no half-initialized static state: a started container
                     // without a prepared template would make every later class
@@ -538,12 +580,44 @@ public abstract class PostgresTestBase {
                     throw new IllegalStateException("Failed to start the PostgreSQL test container", e);
                 }
             }
+            ensureDatabase(configuration.databaseName());
+            if (!TEMPLATES.containsKey(key)) {
+                try {
+                    prepareTemplateDatabase(configuration, template);
+                    TEMPLATES.put(key, template);
+                } catch (Exception e) {
+                    if (created) {
+                        CONTAINERS.remove(image);
+                        var failed = postgres;
+                        postgres = null;
+                        resetContainerAfterFailure(failed::stop, e);
+                    }
+                    throw new IllegalStateException("Failed to prepare the template database for "
+                            + configuration.masterResource(), e);
+                }
+            }
         }
-        createTestDatabase(configuration);
+        createTestDatabase(configuration, template);
     }
 
-    private void prepareTemplateDatabase(Configuration configuration) {
-        String template = templateDatabaseName(configuration);
+    /**
+     * Creates the configuration database in a container started by another
+     * configuration with a different database name. The superuser's maintenance
+     * database always exists.
+     */
+    private void ensureDatabase(String database) throws SQLException {
+        try (Connection admin = connection(postgres.getDatabaseName(), postgres.getUsername(),
+                postgres.getPassword());
+             Statement statement = admin.createStatement()) {
+            statement.execute("CREATE DATABASE " + quoteIdentifier(database));
+        } catch (SQLException e) {
+            if (!"42P04".equals(e.getSQLState())) {
+                throw e;
+            }
+        }
+    }
+
+    private void prepareTemplateDatabase(Configuration configuration, String template) {
         String database = configuration.databaseName();
         try {
             // Tolerate a template left behind by an interrupted earlier run in
@@ -593,8 +667,7 @@ public abstract class PostgresTestBase {
         }
     }
 
-    private void createTestDatabase(Configuration configuration) throws SQLException {
-        String template = templateDatabaseName(configuration);
+    private void createTestDatabase(Configuration configuration, String template) throws SQLException {
         // Bounded and collision-resistant: a 128-bit name-derived suffix keeps
         // the identifier under PostgreSQL's 63-byte limit and makes a collision
         // across a large suite negligible. Quoted so an unusual class name

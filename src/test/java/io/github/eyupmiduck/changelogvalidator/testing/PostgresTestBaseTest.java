@@ -1,6 +1,10 @@
 package io.github.eyupmiduck.changelogvalidator.testing;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.engine.JupiterTestEngine;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.testkit.engine.EngineExecutionResults;
+import org.junit.platform.testkit.engine.EngineTestKit;
 
 import java.sql.Connection;
 
@@ -64,6 +68,83 @@ class PostgresTestBaseTest extends PostgresTestBase {
         String owner = dsl.fetchOne("SELECT current_user::text").get(0, String.class);
         assertEquals(configuration().testUser(), owner,
                 "the cloned database connection should use the test role");
+    }
+
+    /**
+     * Two classes with the same database name but different master changelogs
+     * each get a template built from their own configuration, so the first
+     * class's migrated schema cannot silently win.
+     */
+    @Test
+    void differentConfigurationsWithTheSameDatabaseNameGetTheirOwnTemplates() {
+        EngineExecutionResults roundTrip =
+                EngineTestKit.engine(new JupiterTestEngine())
+                        .selectors(DiscoverySelectors.selectClass(RoundTripMasterFixture.class))
+                        .execute();
+        assertEquals(0, roundTrip.testEvents().failed().count(),
+                () -> "the round-trip template fixture should see its own schema; failures: "
+                        + roundTrip.testEvents().failed().count());
+        assertEquals(0, roundTrip.containerEvents().failed().count(),
+                () -> "the round-trip template should prepare: "
+                        + roundTrip.containerEvents().failed().count());
+
+        EngineExecutionResults placeholder =
+                EngineTestKit.engine(new JupiterTestEngine())
+                        .selectors(DiscoverySelectors.selectClass(PlaceholderMasterFixture.class))
+                        .execute();
+        assertEquals(0, placeholder.testEvents().failed().count(),
+                "the placeholder template fixture must not inherit the round-trip schema");
+        assertEquals(0, placeholder.containerEvents().failed().count(),
+                "the placeholder template should prepare");
+    }
+
+    /**
+     * A test class with the same database name as {@link PostgresTestBaseTest}
+     * but the round-trip master changelog.
+     */
+    static class RoundTripMasterFixture extends PostgresTestBase {
+
+        private static final ProjectProfile PROFILE = ProjectProfile.builder(
+                        new Configuration("test", "test", "test", "test", "test",
+                                DEFAULT_POSTGRES_IMAGE,
+                                "db/changelog-roundtrip/db.changelog-master.xml",
+                                "databasechangelog", "databasechangeloglock", null, null))
+                .managedSchemas("roundtrip_app")
+                .build();
+
+        @Override
+        protected ProjectProfile projectProfile() {
+            return PROFILE;
+        }
+
+        @Test
+        void templateWasBuiltFromTheRoundTripChangelog() {
+            assertTrue(relationExists("roundtrip_app", "widget"));
+        }
+    }
+
+    /**
+     * A test class with the same database name but the placeholder master, which
+     * must not see the round-trip schema.
+     */
+    static class PlaceholderMasterFixture extends PostgresTestBase {
+
+        private static final ProjectProfile PROFILE = ProjectProfile.builder(
+                        new Configuration("test", "test", "test", "test", "test",
+                                DEFAULT_POSTGRES_IMAGE, ChangelogTestSupport.MASTER_RESOURCE,
+                                "databasechangelog", "databasechangeloglock", null, null))
+                .managedSchemas(PUBLIC_SCHEMA)
+                .build();
+
+        @Override
+        protected ProjectProfile projectProfile() {
+            return PROFILE;
+        }
+
+        @Test
+        void templateDoesNotContainAnotherConfigurationsSchema() {
+            assertFalse(relationExists("roundtrip_app", "widget"));
+        }
     }
 
     /**
