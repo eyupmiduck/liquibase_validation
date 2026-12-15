@@ -728,11 +728,12 @@ A finding can be accepted with a per-module `.liquibase-linter-whitelist.yml`
     statement list is single after Liquibase splitting. See PR #123.
 ```
 
-Each selector (a rule id, a path suffix of the finding's file, a changeset id,
-or the offending statement's label) is optional and matches any value when
-omitted, but an entry must set at least one. Matching is fail-closed: a finding
-no entry accepts is reported, an entry that matches no finding is stale and
-fails the run, and a finding that matches more than one entry is rejected.
+An entry must set `rule` plus `changeset` or `file`; a single-selector catch-all
+is rejected at load time. The optional `statement` selector narrows further, and
+omitted fields match any value. The `file` selector matches a path suffix.
+Matching is fail-closed: a finding no entry accepts is reported, an entry that
+matches no finding is stale and fails the run, and a finding that matches more
+than one entry is rejected.
 
 #### Updating the whitelist
 

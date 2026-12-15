@@ -639,8 +639,11 @@ class LinterCliTest {
         Path root = changelog("bad", FORBIDDEN);
         Path whitelist = whitelist("""
                 - rule: changeset-run-in-transaction-required
+                  changeset: 001-bad
                   reason: first
-                - changeset: 001-bad
+                - rule: changeset-run-in-transaction-required
+                  changeset: 001-bad
+                  statement: CREATE INDEX CONCURRENTLY
                   reason: second
                 """);
 
