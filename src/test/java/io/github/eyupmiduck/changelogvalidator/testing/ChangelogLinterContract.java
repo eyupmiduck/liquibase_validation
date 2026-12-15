@@ -26,9 +26,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * changelog with the rules and severities from the module's
  * {@code .liquibase-linter.yml}, applies the accepted findings from
  * {@code .liquibase-linter-whitelist.yml}, and fails on a finding at or above
- * the configured {@code failOn} severity or on a stale whitelist entry. A
- * missing config or whitelist file falls back to the library defaults, so a
- * project without one still lints.
+ * the configured {@code failOn} severity or on a stale whitelist entry. The
+ * configured linter config file must exist so a moved module or typo cannot
+ * silently fall back to the defaults and disable opt-in rules; a missing
+ * whitelist file accepts nothing and is safe.
  *
  * <p>It also proves the gate can fail: a transaction-forbidden statement in a
  * transactional changeset is reported and fails, a whitelist entry suppresses
@@ -130,7 +131,7 @@ public abstract class ChangelogLinterContract {
      */
     @Test
     void changelogPassesTheVerifyGate() throws IOException {
-        LinterConfig config = LinterConfigLoader.load(configFile());
+        LinterConfig config = LinterConfigLoader.loadRequired(configFile());
         Linter linter = new Linter(Rules.all(config), Rules.projectRules(), Rules.projectAnalysisRules(config), config);
 
         List<ChangeSet> changeSets = ChangelogModel.changesets(changelogRoot(), master());

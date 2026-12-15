@@ -12,8 +12,12 @@ import java.util.*;
 /**
  * Loads {@link LinterConfig} from a YAML file.
  *
- * <p>A missing file yields {@link LinterConfig#defaults()}. Unknown keys and
- * malformed values fail fast, matching the linter's fail-closed posture.
+ * <p>{@link #load(Path)} is for the implicit default config path: a missing
+ * file yields {@link LinterConfig#defaults()}. {@link #loadRequired(Path)} is
+ * for an explicit path (the CLI's {@code --config} or a contract's configured
+ * file): a missing file fails loudly instead of silently disabling every
+ * opt-in rule. Unknown keys and malformed values fail fast, matching the
+ * linter's fail-closed posture.
  */
 public final class LinterConfigLoader {
 
@@ -26,7 +30,8 @@ public final class LinterConfigLoader {
     /**
      * Loads the configuration from {@code configFile}.
      *
-     * @param configFile the YAML file; a missing file yields the defaults
+     * @param configFile the YAML file; a missing implicit default file yields
+     *                   the defaults
      * @return the configuration
      * @throws IOException if the file cannot be read
      */
@@ -34,6 +39,26 @@ public final class LinterConfigLoader {
         if (Files.notExists(configFile)) {
             return LinterConfig.defaults();
         }
+        return loadExists(configFile);
+    }
+
+    /**
+     * Loads the configuration from an explicitly configured path, failing when
+     * the file does not exist so a typo or moved module cannot silently fall
+     * back to defaults.
+     *
+     * @param configFile the YAML file
+     * @return the configuration
+     * @throws IOException if the file does not exist or cannot be read
+     */
+    public static LinterConfig loadRequired(Path configFile) throws IOException {
+        if (Files.notExists(configFile)) {
+            throw new IOException("config file not found: " + configFile);
+        }
+        return loadExists(configFile);
+    }
+
+    private static LinterConfig loadExists(Path configFile) throws IOException {
         try (Reader reader = Files.newBufferedReader(configFile)) {
             List<Object> documents = new ArrayList<>();
             try {

@@ -683,7 +683,9 @@ rules:
 The only option today is `routine-dynamic-sql`'s `allowedRoutines` (a list of
 `schema.name` routines that may build SQL dynamically). Unknown keys, an unknown
 rule id, and a malformed value fail fast, so a typo cannot silently disable a
-rule.
+rule. An explicit `--config` path that does not exist fails with exit `2`; only
+the implicit default path falls back to the built-in defaults when absent. The
+shared `ChangelogLinterContract` likewise requires its `configFile()` to exist.
 
 A finding can be accepted with a per-module `.liquibase-linter-whitelist.yml`
 (the CLI's `--whitelist`; a missing file accepts nothing):

@@ -133,10 +133,30 @@ class LinterCliTest {
     @Test
     void acceptsAValueBeginningWithDash() throws IOException {
         Path root = changelog("clean", CLEAN);
+        Path dashed = Path.of("-config.yml");
+        Files.writeString(dashed, "");
+        try {
+            Result result = run("--changelog-root", root.toString(), "--config", "-config.yml");
 
-        Result result = run("--changelog-root", root.toString(), "--config", "-config.yml");
+            assertEquals(0, result.code(), result.err());
+        } finally {
+            Files.deleteIfExists(dashed);
+        }
+    }
 
-        assertEquals(0, result.code());
+    /**
+     * A missing explicit {@code --config} file is a runtime error instead of a
+     * silent fallback that disables every opt-in safety rule.
+     */
+    @Test
+    void failsWhenAnExplicitConfigFileIsMissing() throws IOException {
+        Path root = changelog("clean", CLEAN);
+
+        Result result = run("--changelog-root", root.toString(),
+                "--config", tempDir.resolve("missing.yml").toString());
+
+        assertEquals(2, result.code());
+        assertTrue(result.err().contains("config file not found"), result.err());
     }
 
     /**

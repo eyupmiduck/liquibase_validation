@@ -103,7 +103,9 @@ public final class LinterCli {
             return 0;
         }
         try {
-            LinterConfig config = LinterConfigLoader.load(options.config());
+            LinterConfig config = options.explicitConfig()
+                    ? LinterConfigLoader.loadRequired(options.config())
+                    : LinterConfigLoader.load(options.config());
             if (options.failOn() != null) {
                 config = config.withFailOn(options.failOn());
             }
@@ -299,12 +301,13 @@ public final class LinterCli {
      */
     private record Options(Path changelogRoot, Path master, Path config, Path whitelist, Reporter reporter,
                            Severity failOn, boolean ignoreFailures, boolean help, boolean version,
-                           boolean listRules, boolean updateWhitelist) {
+                           boolean listRules, boolean updateWhitelist, boolean explicitConfig) {
 
         private static Options parse(String[] args) {
             Path changelogRoot = null;
             Path master = null;
             Path config = Path.of(".liquibase-linter.yml");
+            boolean explicitConfig = false;
             Path whitelist = Path.of(".liquibase-linter-whitelist.yml");
             Reporter reporter = new TtyReporter();
             Severity failOn = null;
@@ -338,6 +341,7 @@ public final class LinterCli {
                     case "-c", "--config" -> {
                         mark(seen, "config", argument);
                         config = Path.of(value(args, ++i, argument));
+                        explicitConfig = true;
                     }
                     case "-w", "--whitelist" -> {
                         mark(seen, "whitelist", argument);
@@ -372,7 +376,7 @@ public final class LinterCli {
                     ? master
                     : changelogRoot == null ? null : changelogRoot.resolve("db.changelog-master.xml");
             return new Options(changelogRoot, masterFile, config, whitelist, reporter, failOn, ignoreFailures,
-                    help, version, listRules, updateWhitelist);
+                    help, version, listRules, updateWhitelist, explicitConfig);
         }
 
         private static void mark(Set<String> seen, String canonical, String argument) {
