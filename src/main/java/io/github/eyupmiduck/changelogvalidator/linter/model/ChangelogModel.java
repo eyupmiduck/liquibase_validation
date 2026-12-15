@@ -131,12 +131,13 @@ public final class ChangelogModel {
                 ParsedXml parsed = parsedCache.get(normalized);
                 if (parsed == null) {
                     Document document = parse(normalized);
-                    Map<Element, Integer> lines = elementLines(document, XmlDocuments.startTagLines(normalized));
-                    parsed = new ParsedXml(document, lines);
+                    Map<Element, XmlDocuments.StartTag> positions = elementPositions(document,
+                            XmlDocuments.startTags(normalized));
+                    parsed = new ParsedXml(document, positions);
                     parsedCache.put(normalized, parsed);
                 }
                 visitChildren(root, normalized, parsed.document().getDocumentElement(), globals, locals,
-                        accumulator, active, parsed.lines(), parsedCache);
+                        accumulator, active, parsed.positions(), parsedCache);
             }
         } finally {
             file.properties = snapshot(globals, locals);
@@ -147,8 +148,8 @@ public final class ChangelogModel {
     private static void visitChildren(Path root, Path changelogFile, Element parent,
                                       Map<String, String> globals, Map<String, String> locals,
                                       ProjectAccumulator accumulator, Set<Path> active,
-                                      Map<Element, Integer> lines, Map<Path, ParsedXml> parsedCache)
-            throws IOException {
+                                      Map<Element, XmlDocuments.StartTag> positions,
+                                      Map<Path, ParsedXml> parsedCache) throws IOException {
         FileBuilder file = accumulator.currentFile(changelogFile);
         for (Element child : childElements(parent)) {
             switch (tagName(child)) {
@@ -167,7 +168,7 @@ public final class ChangelogModel {
                 }
                 case "changeSet" -> {
                     ChangeSet changeSet = changeSet(root, changelogFile, child,
-                            snapshot(globals, locals), lines);
+                            snapshot(globals, locals), positions);
                     addChangeSet(accumulator, file, changeSet, active, changelogFile);
                 }
                 case "includeAll" -> {
@@ -185,7 +186,7 @@ public final class ChangelogModel {
                 case "modifyChangeSets" -> {
                     validateModifyChangeSets(child, changelogFile);
                     visitChildren(root, changelogFile, child, globals, locals, accumulator, active,
-                            lines, parsedCache);
+                            positions, parsedCache);
                 }
                 default -> {
                     // Other databaseChangeLog children (preConditions, ...) carry no
@@ -278,22 +279,28 @@ public final class ChangelogModel {
      * elements in document order, so each tag name's line queue supplies the
      * matching element.
      */
-    private static Map<Element, Integer> elementLines(Document document,
-                                                      Map<String, Deque<Integer>> linesByTag) {
-        Map<Element, Integer> lines = new IdentityHashMap<>();
-        assignLines(document.getDocumentElement(), linesByTag, lines);
-        return lines;
+    private static Map<Element, XmlDocuments.StartTag> elementPositions(
+            Document document, Map<String, Deque<XmlDocuments.StartTag>> tagsByTag) {
+        Map<Element, XmlDocuments.StartTag> positions = new IdentityHashMap<>();
+        assignPositions(document.getDocumentElement(), tagsByTag, positions);
+        return positions;
     }
 
-    private static void assignLines(Element element, Map<String, Deque<Integer>> linesByTag,
-                                    Map<Element, Integer> lines) {
-        Deque<Integer> tagLines = linesByTag.get(element.getTagName());
-        if (tagLines != null && !tagLines.isEmpty()) {
-            lines.put(element, tagLines.removeFirst());
+    private static void assignPositions(Element element,
+                                        Map<String, Deque<XmlDocuments.StartTag>> tagsByTag,
+                                        Map<Element, XmlDocuments.StartTag> positions) {
+        Deque<XmlDocuments.StartTag> tags = tagsByTag.get(element.getTagName());
+        if (tags != null && !tags.isEmpty()) {
+            positions.put(element, tags.removeFirst());
         }
         for (Element child : childElements(element)) {
-            assignLines(child, linesByTag, lines);
+            assignPositions(child, tagsByTag, positions);
         }
+    }
+
+    private static XmlDocuments.StartTag position(Map<Element, XmlDocuments.StartTag> positions,
+                                                   Element element) {
+        return positions.getOrDefault(element, new XmlDocuments.StartTag(1, 1));
     }
 
     /**
@@ -328,7 +335,7 @@ public final class ChangelogModel {
 
     private static ChangeSet changeSet(Path root, Path changelogFile, Element element,
                                        Map<String, String> properties,
-                                       Map<Element, Integer> lines) throws IOException {
+                                       Map<Element, XmlDocuments.StartTag> positions) throws IOException {
         List<SqlSource> sqlSources = new ArrayList<>();
         List<SqlSource> rollbackSources = new ArrayList<>();
         List<SqlModification> modifySql = new ArrayList<>();
@@ -343,18 +350,21 @@ public final class ChangelogModel {
                     if (rollbackChildren.isEmpty()) {
                         String text = directText(child);
                         if (text != null && !text.isBlank()) {
-                            rollbackSources.add(inlineSql(text, lines.getOrDefault(child, 1)));
+                            XmlDocuments.StartTag tag = position(positions, child);
+                            rollbackSources.add(new SqlSource(SqlSource.Kind.INLINE_SQL, null, text,
+                                    true, null, false, null, tag.line(), tag.column()));
                         }
                     } else {
                         for (Element rollbackChild : rollbackChildren) {
+                            XmlDocuments.StartTag tag = position(positions, rollbackChild);
                             rollbackSources.addAll(sourcesFor(root, changelogFile, rollbackChild,
-                                    lines.getOrDefault(rollbackChild, 1), properties));
+                                    tag, properties));
                         }
                     }
                 }
                 case "modifySql" -> modifySql.addAll(modifications(child));
                 default -> sqlSources.addAll(sourcesFor(root, changelogFile, child,
-                        lines.getOrDefault(child, 1), properties));
+                        position(positions, child), properties));
             }
         }
         return new ChangeSet(
@@ -370,7 +380,7 @@ public final class ChangelogModel {
                 rollbackDefined,
                 rollbackSources,
                 new Normalisation(properties, modifySql),
-                lines.getOrDefault(element, 1));
+                position(positions, element).line());
     }
 
     /**
@@ -378,13 +388,14 @@ public final class ChangelogModel {
      * for a structured change type the model renders, a synthetic inline source.
      * The same resolution is used for forward and rollback children.
      */
-    private static List<SqlSource> sourcesFor(Path root, Path changelogFile, Element child, int line,
+    private static List<SqlSource> sourcesFor(Path root, Path changelogFile, Element child,
+                                              XmlDocuments.StartTag tag,
                                               Map<String, String> properties) throws IOException {
-        List<SqlSource> sources = sqlSources(root, changelogFile, child, line, properties);
+        List<SqlSource> sources = sqlSources(root, changelogFile, child, tag, properties);
         if (sources.isEmpty()) {
             String structured = structuredSql(child);
             if (structured != null) {
-                sources = List.of(inlineSql(structured, line));
+                sources = List.of(inlineSql(structured, tag.line(), 1));
             }
         }
         return sources;
@@ -415,8 +426,8 @@ public final class ChangelogModel {
         return modifications;
     }
 
-    private static SqlSource inlineSql(String sql, int line) {
-        return new SqlSource(SqlSource.Kind.INLINE_SQL, null, sql, true, null, false, null, line);
+    private static SqlSource inlineSql(String sql, int line, int column) {
+        return new SqlSource(SqlSource.Kind.INLINE_SQL, null, sql, true, null, false, null, line, column);
     }
 
     private static String structuredSql(Element change) {
@@ -933,7 +944,8 @@ public final class ChangelogModel {
         return schema == null || schema.isBlank() ? name : schema + "." + name;
     }
 
-    private static List<SqlSource> sqlSources(Path root, Path changelogFile, Element element, int line,
+    private static List<SqlSource> sqlSources(Path root, Path changelogFile, Element element,
+                                              XmlDocuments.StartTag tag,
                                               Map<String, String> properties) throws IOException {
         return switch (tagName(element)) {
             case "sql" -> List.of(new SqlSource(
@@ -944,10 +956,11 @@ public final class ChangelogModel {
                     delimiterAttribute(element, properties, changelogFile),
                     booleanAttribute(element, "stripComments", false, properties, changelogFile),
                     expandedOptionalAttribute(element, "dbms", properties, changelogFile),
-                    line));
-            case "sqlFile" -> fileSource(SqlSource.Kind.SQL_FILE, root, changelogFile, element, line, properties);
+                    tag.line(), tag.column()));
+            case "sqlFile" -> fileSource(SqlSource.Kind.SQL_FILE, root, changelogFile, element,
+                    tag, properties);
             case "createProcedure", "createFunction" -> routineSource(
-                    root, changelogFile, element, line, properties);
+                    root, changelogFile, element, tag, properties);
             default -> List.of();
         };
     }
@@ -957,10 +970,11 @@ public final class ChangelogModel {
      * {@code path} attribute when present, otherwise from the element's inline
      * text (Liquibase also allows the routine body as the element's content).
      */
-    private static List<SqlSource> routineSource(Path root, Path changelogFile, Element element, int line,
+    private static List<SqlSource> routineSource(Path root, Path changelogFile, Element element,
+                                                 XmlDocuments.StartTag tag,
                                                  Map<String, String> properties) throws IOException {
         if (!expandAttribute(element.getAttribute("path"), "path", properties, changelogFile).isBlank()) {
-            return fileSource(SqlSource.Kind.ROUTINE_BODY, root, changelogFile, element, line, properties);
+            return fileSource(SqlSource.Kind.ROUTINE_BODY, root, changelogFile, element, tag, properties);
         }
         String text = directText(element);
         if (text == null || text.isBlank()) {
@@ -976,11 +990,12 @@ public final class ChangelogModel {
                 delimiterAttribute(element, properties, changelogFile),
                 booleanAttribute(element, "stripComments", false, properties, changelogFile),
                 expandedOptionalAttribute(element, "dbms", properties, changelogFile),
-                line));
+                tag.line(), tag.column()));
     }
 
     private static List<SqlSource> fileSource(SqlSource.Kind kind, Path root, Path changelogFile, Element element,
-                                              int line, Map<String, String> properties) throws IOException {
+                                              XmlDocuments.StartTag tag,
+                                              Map<String, String> properties) throws IOException {
         validateEncoding(element, properties, changelogFile);
         String path = expandAttribute(element.getAttribute("path"), "path", properties, changelogFile);
         if (path.isBlank()) {
@@ -1002,7 +1017,7 @@ public final class ChangelogModel {
                 delimiterAttribute(element, properties, changelogFile),
                 booleanAttribute(element, "stripComments", false, properties, changelogFile),
                 expandedOptionalAttribute(element, "dbms", properties, changelogFile),
-                line));
+                tag.line(), tag.column()));
     }
 
     /**
@@ -1126,7 +1141,7 @@ public final class ChangelogModel {
         return XmlDocuments.parse(changelogFile);
     }
 
-    private record ParsedXml(Document document, Map<Element, Integer> lines) {
+    private record ParsedXml(Document document, Map<Element, XmlDocuments.StartTag> positions) {
     }
 
     /**

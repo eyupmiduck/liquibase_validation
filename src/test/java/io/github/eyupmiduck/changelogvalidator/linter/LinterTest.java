@@ -112,6 +112,26 @@ class LinterTest {
     }
 
     /**
+     * Inline SQL starting on the same line as its {@code <sql>} element reports
+     * the XML column, not column 1 relative to the SQL text.
+     */
+    @Test
+    void reportsInlineSqlColumnInTheXmlLine() throws IOException {
+        Path master = tempDir.resolve("inline-column.xml");
+        String line = "<databaseChangeLog xmlns=\"http://www.liquibase.org/xml/ns/dbchangelog\">"
+                + "<changeSet id=\"001\" author=\"a\"><sql>SELECT bad;</sql><rollback/>"
+                + "</changeSet></databaseChangeLog>";
+        Files.writeString(master, "<?xml version=\"1.0\"?>\n" + line);
+        ChangelogProject project = ChangelogModel.project(tempDir, master);
+
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(project);
+
+        assertEquals(1, findings.size(), findings.toString());
+        assertEquals(2, findings.getFirst().line());
+        assertEquals(line.indexOf("bad") + 1, findings.getFirst().column());
+    }
+
+    /**
      * A formatted SQL changelog is parsed through {@code <include>} and a finding
      * points at the SQL line in the {@code .sql} file.
      */

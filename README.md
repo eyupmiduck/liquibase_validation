@@ -813,7 +813,8 @@ tokenizer (see [docs/adr/0001-sql-lexer-approach.md](docs/adr/0001-sql-lexer-app
 
 `--reporter sarif` writes a SARIF v2.1.0 document (tool name `liquibase-linter`,
 one rule per finding rule id with its default level, and a result with the
-mapped level, message/markdown and file/line/column location). A test validates
+mapped level, message/markdown and file/line/column location; external files use
+`file:` URIs and columns are declared as Unicode code points). A test validates
 the document against the SARIF 2.1.0 schema under
 `src/test/resources/sarif/sarif-2.1.0.json`, so it cannot drift from the format
 GitHub code scanning consumes.

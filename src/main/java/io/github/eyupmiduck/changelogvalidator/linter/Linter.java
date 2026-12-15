@@ -608,10 +608,10 @@ public final class Linter {
             Path file = source.isInline() ? changeSet.changelogFile() : source.path();
             String raw = source.isInline() ? source.text() : SqlTextFiles.readUtf8(file);
             String sql = SqlNormalizer.normalise(raw, changeSet.normalisation(), rollback);
-            if (source.isInline() && source.line() > 1) {
+            if (source.isInline() && (source.line() > 1 || source.column() > 1)) {
                 // Inline SQL is reported against the changelog file; shift token
-                // lines to the declaring XML element instead of starting at 1.
-                sql = "\n".repeat(source.line() - 1) + sql;
+                // lines and first-line columns to the declaring XML element.
+                sql = "\n".repeat(source.line() - 1) + " ".repeat(source.column() - 1) + sql;
             }
             List<Token> initialTokens = SqlLexer.tokenize(sql);
             SqlStatementSplitter.SplitResult split = SqlStatementSplitter.splitWithTokens(

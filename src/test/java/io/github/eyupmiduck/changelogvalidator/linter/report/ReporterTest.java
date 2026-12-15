@@ -91,7 +91,7 @@ class ReporterTest {
         Map<String, Object> location = (Map<String, Object>) ((List<?>) results.get(0).get("locations")).get(0);
         Map<String, Object> physical = (Map<String, Object>) location.get("physicalLocation");
         Map<String, Object> artifact = (Map<String, Object>) physical.get("artifactLocation");
-        assertEquals("/db/changelog.xml", artifact.get("uri"));
+        assertEquals("file:///db/changelog.xml", artifact.get("uri"));
     }
 
     /**

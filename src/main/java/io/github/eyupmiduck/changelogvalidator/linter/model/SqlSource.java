@@ -30,9 +30,11 @@ import java.util.Objects;
  * @param dbms            the source-level dbms restriction, or null
  * @param line            the one-based line of the declaring XML element, or 1
  *                        for a source created outside the changelog model
+ * @param column          the one-based XML column where inline text starts, or 1
+ *                        for a source created outside the changelog model
  */
 public record SqlSource(Kind kind, Path path, String text, boolean splitStatements, String endDelimiter,
-                        boolean stripComments, String dbms, int line) {
+                        boolean stripComments, String dbms, int line, int column) {
 
     /**
      * Validates the source's required components and its kind-specific shape:
@@ -43,6 +45,9 @@ public record SqlSource(Kind kind, Path path, String text, boolean splitStatemen
         Objects.requireNonNull(kind, "kind");
         if (line < 1) {
             throw new IllegalArgumentException("line must be one-based, was " + line);
+        }
+        if (column < 1) {
+            throw new IllegalArgumentException("column must be one-based, was " + column);
         }
         switch (kind) {
             case INLINE_SQL -> {
@@ -84,7 +89,24 @@ public record SqlSource(Kind kind, Path path, String text, boolean splitStatemen
      */
     public SqlSource(Kind kind, Path path, String text, boolean splitStatements, String endDelimiter,
                      boolean stripComments, String dbms) {
-        this(kind, path, text, splitStatements, endDelimiter, stripComments, dbms, 1);
+        this(kind, path, text, splitStatements, endDelimiter, stripComments, dbms, 1, 1);
+    }
+
+    /**
+     * Creates a source with line information and column 1.
+     *
+     * @param kind            the source kind
+     * @param path            the resolved file path for file kinds, otherwise null
+     * @param text            the inline SQL for inline sources, otherwise null
+     * @param splitStatements whether Liquibase splits the SQL into statements
+     * @param endDelimiter    the explicit statement delimiter, or {@code null}
+     * @param stripComments   whether Liquibase removes comments
+     * @param dbms            the source-level dbms restriction, or null
+     * @param line            the one-based line of the declaring XML element
+     */
+    public SqlSource(Kind kind, Path path, String text, boolean splitStatements, String endDelimiter,
+                     boolean stripComments, String dbms, int line) {
+        this(kind, path, text, splitStatements, endDelimiter, stripComments, dbms, line, 1);
     }
 
     /**
