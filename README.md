@@ -526,8 +526,8 @@ FUNCTION`/`CREATE PROCEDURE` in `<sql>` or `<sqlFile>`) that is not
 A plain `CREATE TRIGGER` cannot be re-applied after a body change. The rule
 reports it and points at `CREATE OR REPLACE TRIGGER` (PostgreSQL 14+), in forward
 and rollback SQL. It is an error and on by default on PostgreSQL 14+; below 14 it
-is opt-in and reports nothing. The constraint-trigger form
-`CREATE [OR REPLACE] CONSTRAINT TRIGGER` is recognised too.
+is opt-in and reports nothing. Constraint triggers are skipped because
+PostgreSQL does not support `CREATE OR REPLACE CONSTRAINT TRIGGER`.
 
 ```xml
 <!-- Reported: the body is CREATE TRIGGER ... -->

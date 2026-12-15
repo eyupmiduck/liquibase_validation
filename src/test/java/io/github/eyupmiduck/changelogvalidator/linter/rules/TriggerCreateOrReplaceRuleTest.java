@@ -22,16 +22,17 @@ class TriggerCreateOrReplaceRuleTest {
     }
 
     /**
-     * A plain CREATE TRIGGER is reported, while OR REPLACE is accepted, including
-     * the CONSTRAINT trigger form.
+     * A plain CREATE TRIGGER is reported, while OR REPLACE is accepted.
+     * Constraint triggers are skipped because PostgreSQL rejects OR REPLACE for
+     * them.
      */
     @Test
     void reportsPlainCreateAndAcceptsOrReplace() {
         assertEquals(1, check("CREATE TRIGGER t BEFORE UPDATE ON x FOR EACH ROW EXECUTE FUNCTION f()").size());
         assertTrue(check("CREATE OR REPLACE TRIGGER t BEFORE UPDATE ON x FOR EACH ROW"
                 + " EXECUTE FUNCTION f()").isEmpty());
-        assertEquals(1, check("CREATE CONSTRAINT TRIGGER t AFTER INSERT ON x"
-                + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION f()").size());
+        assertTrue(check("CREATE CONSTRAINT TRIGGER t AFTER INSERT ON x"
+                + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION f()").isEmpty());
         assertTrue(check("CREATE OR REPLACE CONSTRAINT TRIGGER t AFTER INSERT ON x"
                 + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION f()").isEmpty());
         assertEquals(Severity.ERROR, new TriggerCreateOrReplaceRule().defaultSeverity());

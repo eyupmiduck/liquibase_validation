@@ -20,7 +20,9 @@ import java.util.List;
  * is re-applied after a body change, and a body change then cannot be delivered
  * without a manual drop.
  *
- * <p>The rule is an error and on by default on PostgreSQL 14+; when
+ * <p>PostgreSQL does not support {@code CREATE OR REPLACE CONSTRAINT TRIGGER};
+ * the constraint-trigger form is therefore skipped rather than given an
+ * invalid fix. The rule is an error and on by default on PostgreSQL 14+; when
  * {@code pgVersion} is known to be below 14 the rule is opt-in and reports
  * nothing, because the syntax is unavailable.
  */
@@ -98,7 +100,9 @@ public final class TriggerCreateOrReplaceRule implements Rule {
                         cursor += 2;
                     }
                     if (TokenWords.at(tokens, cursor, "CONSTRAINT")) {
-                        cursor++;
+                        // CREATE OR REPLACE CONSTRAINT TRIGGER is invalid in
+                        // PostgreSQL, so there is no safe fix to suggest.
+                        continue;
                     }
                     if (!TokenWords.at(tokens, cursor, "TRIGGER")) {
                         continue;
