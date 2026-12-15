@@ -14,21 +14,66 @@ import org.testcontainers.images.builder.ImageFromDockerfile;
  */
 public final class PlpgsqlCheckImage {
 
+    /**
+     * The environment variable and system property naming an image built by CI,
+     * so the test does not run {@code apt-get} again.
+     */
+    public static final String IMAGE_ENV = "PLPGSQL_CHECK_IMAGE";
+    public static final String IMAGE_PROPERTY = "plpgsql.check.image";
+
     private static String imageName;
 
     private PlpgsqlCheckImage() {
     }
 
     /**
-     * Returns the built image's local name, building it on first use.
+     * Returns the prebuilt image reference when CI supplies one, otherwise the
+     * built image's local name (building it on first use).
      *
      * @return the Docker image reference
      */
     public static synchronized String name() {
+        String configured = System.getProperty(IMAGE_PROPERTY);
+        if (configured == null || configured.isBlank()) {
+            configured = System.getenv(IMAGE_ENV);
+        }
+        if (configured != null && !configured.isBlank()) {
+            return configured;
+        }
         if (imageName == null) {
             imageName = definition().get();
         }
         return imageName;
+    }
+
+    /**
+     * Returns the image name, turning a build failure for a pre-release
+     * PostgreSQL tag into an explicit assumption: PGDG often has not published
+     * the matching {@code plpgsql_check} package yet. A stable tag still fails.
+     *
+     * @return the Docker image reference
+     */
+    public static String requireAvailable() {
+        try {
+            return name();
+        } catch (RuntimeException e) {
+            if (!isPrerelease(baseTag())) {
+                throw e;
+            }
+            throw new org.opentest4j.TestAbortedException(
+                    "plpgsql_check is not packaged for PostgreSQL " + baseTag()
+                            + " yet; this is an explicit assumption for the bleeding-edge sweep", e);
+        }
+    }
+
+    /**
+     * Returns whether a PostgreSQL tag names a beta or release candidate.
+     *
+     * @param tag the base tag
+     * @return {@code true} for a pre-release
+     */
+    public static boolean isPrerelease(String tag) {
+        return tag.matches(".*[A-Za-z].*");
     }
 
     /**

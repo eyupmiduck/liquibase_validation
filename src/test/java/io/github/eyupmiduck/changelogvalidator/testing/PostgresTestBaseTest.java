@@ -28,6 +28,29 @@ class PostgresTestBaseTest extends PostgresTestBase {
     }
 
     /**
+     * The server under test is the major named by {@code postgres.image}, so a
+     * matrix leg cannot silently fall back to the default image.
+     */
+    @Test
+    void serverMajorMatchesTheConfiguredImage() {
+        String tag = io.github.eyupmiduck.changelogvalidator.PlpgsqlCheckImage.baseTag(postgresImage());
+        int expected = Integer.parseInt(tag.substring(0, digits(tag)));
+        int actual = dsl.fetchOne("SELECT current_setting('server_version_num')::int / 10000")
+                .get(0, Integer.class);
+
+        assertEquals(expected, actual,
+                () -> "server version does not match postgres.image=" + postgresImage());
+    }
+
+    private static int digits(String value) {
+        int end = 0;
+        while (end < value.length() && Character.isDigit(value.charAt(end))) {
+            end++;
+        }
+        return end;
+    }
+
+    /**
      * The database-name suffix is name-derived, stable and wide enough that two
      * test classes do not share a database.
      */

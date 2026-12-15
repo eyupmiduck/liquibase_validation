@@ -38,7 +38,7 @@ class PlpgsqlCheckTest {
 
     @BeforeAll
     static void startDatabase() throws Exception {
-        postgres = new GenericContainer<>(PlpgsqlCheckImage.name())
+        postgres = new GenericContainer<>(PlpgsqlCheckImage.requireAvailable())
                 .withEnv("POSTGRES_PASSWORD", "test")
                 .withEnv("POSTGRES_DB", "test")
                 .withExposedPorts(5432);

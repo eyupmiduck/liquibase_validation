@@ -48,6 +48,31 @@ jobs:
           java-version: "25"
           cache: maven
 
+      - name: Build the plpgsql_check image once
+        # The analyser test uses this image instead of running apt-get in the
+        # test JVM. A pre-release tag may not have a package yet; let the test
+        # make that an explicit assumption rather than failing the leg here.
+        env:
+          POSTGRES_IMAGE: ${{ matrix.postgres }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${POSTGRES_IMAGE##*:}"
+          tag="${tag%%-*}"
+          if [[ "$tag" =~ [A-Za-z] ]]; then
+            echo "Skipping the plpgsql_check build for pre-release $tag"
+            exit 0
+          fi
+          major="${tag%%[!0-9]*}"
+          image="liquibase-validation-plpgsql-check-${tag//[^A-Za-z0-9_.-]/-}"
+          echo "PLPGSQL_CHECK_IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --tag "$image" - <<EOF
+          FROM postgres:${tag}
+          RUN apt-get update \\
+              && apt-get install -y --no-install-recommends postgresql-${major}-plpgsql-check \\
+              && rm -rf /var/lib/apt/lists/*
+          EOF
+
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress verify -Dpostgres.image=${{ matrix.postgres }}
 

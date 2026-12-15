@@ -29,7 +29,7 @@ class PlpgsqlCheckContractTest extends PlpgsqlCheckContract {
 
     private static final Configuration CONFIGURATION = new Configuration(
             "plpgsql_contract", "test", "test", "test", "test",
-            PlpgsqlCheckImage.name(), ChangelogTestSupport.MASTER_RESOURCE,
+            PostgresTestBase.DEFAULT_POSTGRES_IMAGE, ChangelogTestSupport.MASTER_RESOURCE,
             "databasechangelog", "databasechangeloglock", null,
             PlpgsqlCheckContractTest::installPlpgsqlCheck);
 
@@ -70,6 +70,11 @@ class PlpgsqlCheckContractTest extends PlpgsqlCheckContract {
     @Override
     protected ProjectProfile projectProfile() {
         return PROFILE;
+    }
+
+    @Override
+    protected String postgresImage() {
+        return PlpgsqlCheckImage.requireAvailable();
     }
 
     @Override
@@ -140,6 +145,11 @@ class PlpgsqlCheckContractTest extends PlpgsqlCheckContract {
         @Override
         protected ProjectProfile projectProfile() {
             return BAD_PROFILE;
+        }
+
+        @Override
+        protected String postgresImage() {
+            return PlpgsqlCheckImage.requireAvailable();
         }
 
         @Override
