@@ -39,7 +39,7 @@ public final class ChangelogIncludes {
     private static final Set<String> CHANGELOG_EXTENSIONS = Set.of(".xml", ".sql", ".yaml", ".yml", ".json");
     private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(".xml", ".sql");
     private static final Set<String> REJECTED_ATTRIBUTES =
-            Set.of("filter", "resourceComparator", "logicalFilePath", "ignore");
+            Set.of("filter", "resourceComparator", "resourceFilter", "logicalFilePath", "ignore");
 
     private ChangelogIncludes() {
     }

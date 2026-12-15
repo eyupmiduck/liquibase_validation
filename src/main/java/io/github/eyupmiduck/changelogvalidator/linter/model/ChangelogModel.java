@@ -114,6 +114,7 @@ public final class ChangelogModel {
         Map<String, String> locals = new LinkedHashMap<>(inheritedLocals);
         FileBuilder file = new FileBuilder(normalized, snapshot(globals, inheritedLocals));
         accumulator.files.add(file);
+        accumulator.current = file;
         try {
             if (ChangelogIncludes.isSqlFile(normalized)) {
                 for (ChangeSet changeSet : FormattedSqlChangelog.parse(normalized,
@@ -124,48 +125,85 @@ public final class ChangelogModel {
             } else {
                 Document document = parse(normalized);
                 Map<Element, Integer> lines = elementLines(document, XmlDocuments.startTagLines(normalized));
-                for (Element child : childElements(document.getDocumentElement())) {
-                    switch (tagName(child)) {
-                        case "property" -> addProperty(globals, locals, child);
-                        case "include" -> {
-                            String included = child.getAttribute("file");
-                            if (included.isBlank()) {
-                                throw new IOException("include without a file attribute: " + normalized);
-                            }
-                            boolean relativeToChangelogFile =
-                                    booleanAttribute(child, "relativeToChangelogFile", false);
-                            Path base = relativeToChangelogFile ? normalized.getParent() : root;
-                            Path resolved = resolveWithin(root, base, included, "include");
-                            file.includes.add(resolved);
-                            visit(root, resolved, globals, locals, accumulator, active);
-                        }
-                        case "changeSet" -> {
-                            ChangeSet changeSet = changeSet(root, normalized, child,
-                                    snapshot(globals, locals), lines);
-                            accumulator.changesets.add(changeSet);
-                            file.changesets.add(changeSet);
-                        }
-                        case "includeAll" -> {
-                            for (Path included : ChangelogIncludes.includeAll(root, normalized, child)) {
-                                file.includes.add(included);
-                                if (ChangelogIncludes.isSqlFile(included)
-                                        && !ChangelogIncludes.isFormattedSql(included)) {
-                                    addIncludeAllSql(root, included, globals, locals, accumulator);
-                                } else {
-                                    visit(root, included, globals, locals, accumulator, active);
-                                }
-                            }
-                        }
-                        default -> {
-                            // Other databaseChangeLog children (preConditions, ...) carry no
-                            // changeset or property this model needs.
-                        }
-                    }
-                }
+                visitChildren(root, normalized, document.getDocumentElement(), globals, locals,
+                        accumulator, active, lines);
             }
         } finally {
             file.properties = snapshot(globals, locals);
             active.remove(normalized);
+        }
+    }
+
+    private static void visitChildren(Path root, Path changelogFile, Element parent,
+                                      Map<String, String> globals, Map<String, String> locals,
+                                      ProjectAccumulator accumulator, Set<Path> active,
+                                      Map<Element, Integer> lines) throws IOException {
+        FileBuilder file = accumulator.currentFile(changelogFile);
+        for (Element child : childElements(parent)) {
+            switch (tagName(child)) {
+                case "property" -> addProperty(globals, locals, child);
+                case "include" -> {
+                    String included = child.getAttribute("file");
+                    if (included.isBlank()) {
+                        throw new IOException("include without a file attribute: " + changelogFile);
+                    }
+                    boolean relativeToChangelogFile =
+                            booleanAttribute(child, "relativeToChangelogFile", false);
+                    Path base = relativeToChangelogFile ? changelogFile.getParent() : root;
+                    Path resolved = resolveWithin(root, base, included, "include");
+                    file.includes.add(resolved);
+                    visit(root, resolved, globals, locals, accumulator, active);
+                }
+                case "changeSet" -> {
+                    ChangeSet changeSet = changeSet(root, changelogFile, child,
+                            snapshot(globals, locals), lines);
+                    accumulator.changesets.add(changeSet);
+                    file.changesets.add(changeSet);
+                }
+                case "includeAll" -> {
+                    for (Path included : ChangelogIncludes.includeAll(root, changelogFile, child)) {
+                        file.includes.add(included);
+                        if (ChangelogIncludes.isSqlFile(included)
+                                && !ChangelogIncludes.isFormattedSql(included)) {
+                            addIncludeAllSql(root, included, globals, locals, accumulator);
+                        } else {
+                            visit(root, included, globals, locals, accumulator, active);
+                        }
+                    }
+                }
+                case "modifyChangeSets" -> {
+                    validateModifyChangeSets(child, changelogFile);
+                    visitChildren(root, changelogFile, child, globals, locals, accumulator, active, lines);
+                }
+                default -> {
+                    // Other databaseChangeLog children (preConditions, ...) carry no
+                    // changeset or property this model needs.
+                }
+            }
+        }
+    }
+
+    private static void validateModifyChangeSets(Element element, Path changelogFile) throws IOException {
+        org.w3c.dom.NamedNodeMap attributes = element.getAttributes();
+        for (int i = 0; i < attributes.getLength(); i++) {
+            String name = attributes.item(i).getNodeName();
+            if (name.startsWith("xmlns") || name.contains(":")) {
+                continue;
+            }
+            switch (name) {
+                case "runWith" -> {
+                    String value = element.getAttribute("runWith");
+                    if (!value.isBlank() && !value.equalsIgnoreCase("jdbc")) {
+                        throw new IOException("modifyChangeSets runWith:" + value
+                                + " is not supported by the linter at " + changelogFile);
+                    }
+                }
+                case "runWithSpoolFile", "stripComments", "endDelimiter" ->
+                        throw new IOException("modifyChangeSets attribute '" + name
+                                + "' is not supported by the linter at " + changelogFile);
+                default -> throw new IOException("unsupported modifyChangeSets attribute '" + name
+                        + "' at " + changelogFile);
+            }
         }
     }
 
@@ -1041,6 +1079,18 @@ public final class ChangelogModel {
 
         private final List<FileBuilder> files = new ArrayList<>();
         private final List<ChangeSet> changesets = new ArrayList<>();
+        private FileBuilder current;
+
+        private FileBuilder currentFile(Path path) throws IOException {
+            Path normalized = path.toAbsolutePath().normalize();
+            if (current == null || !current.path.equals(normalized)) {
+                current = files.stream()
+                        .filter(file -> file.path.equals(normalized))
+                        .reduce((first, second) -> second)
+                        .orElseThrow(() -> new IOException("no active changelog file: " + normalized));
+            }
+            return current;
+        }
 
         private ChangelogProject project(Path root, Path master, Map<String, String> properties) {
             List<ChangelogProject.File> finished = files.stream()

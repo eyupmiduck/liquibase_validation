@@ -126,8 +126,11 @@ liquibase-linter --changelog-root src/main/resources/db/changelog --reporter sar
 | `-h, --help`               |                                   | print usage and exit                            |
 
 The master may be an XML changelog or a Liquibase formatted SQL changelog. The
-graph follows `<include>`, `<includeAll>` and formatted SQL changesets; an
-unformatted SQL file found by `<includeAll>` is one raw change.
+graph follows `<include>`, `<includeAll>` (including `endsWithFilter`, `minDepth`,
+`maxDepth` and `errorIfMissingOrEmpty`; class-based filters and comparators are
+rejected), includes nested in `<modifyChangeSets>` (`runWith="jdbc"` is accepted;
+native executors and unsupported modifiers are rejected), and formatted SQL
+changesets; an unformatted SQL file found by `<includeAll>` is one raw change.
 
 `--list-rules` prints a table of every rule's id, kind, default severity and
 default state. With `--reporter json` it prints the same metadata plus each

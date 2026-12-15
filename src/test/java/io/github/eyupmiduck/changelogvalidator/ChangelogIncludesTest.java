@@ -223,6 +223,17 @@ class ChangelogIncludesTest {
     }
 
     /**
+     * A class-based {@code resourceFilter} cannot be evaluated statically and is
+     * rejected instead of being silently ignored.
+     */
+    @Test
+    void rejectsResourceFilter() {
+        IOException failure = assertThrows(IOException.class,
+                () -> include("path=\"included\" resourceFilter=\"com.example.Filter\""));
+        assertTrue(failure.getMessage().contains("resourceFilter"), failure.getMessage());
+    }
+
+    /**
      * A YAML or JSON changelog found by includeAll fails closed instead of being
      * skipped.
      */

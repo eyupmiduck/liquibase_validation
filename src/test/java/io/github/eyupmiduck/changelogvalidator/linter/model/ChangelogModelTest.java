@@ -150,6 +150,54 @@ class ChangelogModelTest {
     }
 
     /**
+     * An include nested inside {@code <modifyChangeSets runWith="jdbc">} is
+     * followed and its changesets are linted; a native runWith or unsupported
+     * modifier is rejected instead of silently ignored.
+     */
+    @Test
+    void followsIncludesInsideModifyChangeSets() throws IOException {
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <modifyChangeSets runWith="jdbc">
+                    <include file="a.xml" relativeToChangelogFile="true"/>
+                </modifyChangeSets>
+                """));
+        write("a.xml", ChangelogTestSupport.changelog("""
+                <changeSet id="001-raw" author="a" dbms="postgresql">
+                    <sql>ALTER TABLE app.orders ADD COLUMN note text;</sql>
+                    <rollback/>
+                </changeSet>
+                """));
+
+        List<ChangeSet> changesets = ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml"));
+        assertEquals(List.of("001-raw"), changesets.stream().map(ChangeSet::id).toList());
+
+        List<io.github.eyupmiduck.changelogvalidator.linter.Finding> findings =
+                io.github.eyupmiduck.changelogvalidator.linter.Linter.withRules(List.of(
+                                new io.github.eyupmiduck.changelogvalidator.linter.rules.BlockRawAlterTableRule()))
+                        .lint(changesets);
+        assertEquals(1, findings.size(), findings.toString());
+
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <modifyChangeSets runWith="sqlplus">
+                    <include file="a.xml" relativeToChangelogFile="true"/>
+                </modifyChangeSets>
+                """));
+        IOException runWith = assertThrows(IOException.class, () -> ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+        assertTrue(runWith.getMessage().contains("runWith:sqlplus"), runWith.getMessage());
+
+        write("db.changelog-master.xml", ChangelogTestSupport.changelog("""
+                <modifyChangeSets stripComments="true">
+                    <include file="a.xml" relativeToChangelogFile="true"/>
+                </modifyChangeSets>
+                """));
+        IOException strip = assertThrows(IOException.class, () -> ChangelogModel.changesets(
+                changelogRoot, changelogRoot.resolve("db.changelog-master.xml")));
+        assertTrue(strip.getMessage().contains("stripComments"), strip.getMessage());
+    }
+
+    /**
      * A real include cycle is rejected instead of silently truncating the graph.
      */
     @Test
