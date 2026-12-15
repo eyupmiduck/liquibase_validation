@@ -90,7 +90,10 @@ directory in alphabetical path order, with `endsWithFilter`,
 found by `includeAll` is one raw change, while a file with the formatted-SQL
 marker is parsed as a changelog. Unsupported directives (`--ignoreLines`, `--include`, `--includeAll`,
 `--rollbackSqlFile`) and
-attributes fail with a diagnostic rather than being ignored.
+attributes fail with a diagnostic rather than being ignored. Formatted-SQL
+attributes use `name:value` (not `=`) and booleans must be unquoted `true` or
+`false`; other spellings are rejected rather than silently flipping a
+transactional or ignore setting.
 
 Statement splitting supports the default `;`, a word delimiter such as `GO`, an
 operator delimiter such as `/` when it is alone on its line, and a dollar-quote

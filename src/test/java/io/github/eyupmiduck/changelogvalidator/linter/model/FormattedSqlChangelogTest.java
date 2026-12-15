@@ -251,35 +251,41 @@ class FormattedSqlChangelogTest {
     }
 
     /**
-     * Liquibase-style boolean spellings are honoured for the changeset
-     * attributes, rather than every non-"true" value silently meaning false.
+     * Formatted SQL booleans accept only unquoted true/false after a colon,
+     * matching Liquibase's case-insensitive Boolean values and failing closed on
+     * XML-style spellings, quoted values and the equals separator.
      */
     @Test
-    void parsesLiquibaseBooleanSpellings() throws IOException {
+    void acceptsOnlyStrictFormattedSqlBooleans() throws IOException {
         ChangeSet changeSet = parse("""
                 --liquibase formatted sql
-                --changeset a:1 runInTransaction:yes splitStatements:1 stripComments:on
+                --changeset a:1 runInTransaction:false splitStatements:TRUE stripComments:false
                 SELECT 1;
                 """).getFirst();
 
-        assertTrue(changeSet.runInTransaction());
+        assertFalse(changeSet.runInTransaction());
         assertTrue(changeSet.sqlSources().getFirst().splitStatements());
-        assertTrue(changeSet.sqlSources().getFirst().stripComments());
-    }
+        assertFalse(changeSet.sqlSources().getFirst().stripComments());
 
-    /**
-     * A malformed boolean attribute fails closed instead of silently becoming
-     * false and changing what SQL the linter analyses.
-     */
-    @Test
-    void rejectsAMalformedBooleanAttribute() {
-        IOException failure = assertThrows(IOException.class, () -> parse("""
-                --liquibase formatted sql
-                --changeset a:1 splitStatements:flase
-                SELECT 1;
-                """));
-        assertTrue(failure.getMessage().contains("malformed boolean changeset attribute 'splitStatements:flase'"),
-                failure.getMessage());
+        for (String attribute : List.of(
+                "runInTransaction:yes",
+                "splitStatements:1",
+                "stripComments:on",
+                "runInTransaction:t",
+                "runInTransaction:y",
+                "runInTransaction:\"false\"",
+                "runInTransaction='false'",
+                "ignore:yes",
+                "runOnChange=yes",
+                "splitStatements:flase")) {
+            IOException failure = assertThrows(IOException.class, () -> parse("""
+                    --liquibase formatted sql
+                    --changeset a:1 %s
+                    SELECT 1;
+                    """.formatted(attribute)), attribute);
+            assertTrue(failure.getMessage().contains("malformed"),
+                    attribute + ": " + failure.getMessage());
+        }
     }
 
     /**

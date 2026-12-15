@@ -19,7 +19,10 @@ import java.util.regex.Pattern;
  * {@code endDelimiter}, {@code stripComments}, {@code runInTransaction},
  * {@code runOnChange}, {@code dbms}, {@code context}, {@code labels},
  * {@code rollbackEndDelimiter}, {@code rollbackSplitStatements},
- * {@code rollbackStripComments} and {@code ignore}. {@code runAlways},
+ * {@code rollbackStripComments} and {@code ignore}. Attributes use the
+ * {@code name:value} syntax (not XML's {@code =}); boolean values must be the
+ * unquoted words {@code true} or {@code false}, matching Liquibase's
+ * formatted-SQL parser and failing closed on other spellings. {@code runAlways},
  * {@code failOnError}, {@code logicalFilePath} and {@code runWithSpoolFile} are
  * accepted and do not affect the SQL the linter analyses. {@code runWith} is
  * accepted only for {@code jdbc}; a native executor changes splitting semantics
@@ -234,7 +237,11 @@ public final class FormattedSqlChangelog {
                         + file + ":" + line);
             }
             String name = token.substring(0, separator);
-            String value = unquote(token.substring(separator + 1));
+            // Keep the value raw until the typed attribute reader runs, so a
+            // quoted boolean such as runInTransaction:"false" is rejected rather
+            // than silently unquoted (Liquibase's formatted-SQL regex does not
+            // recognise it either).
+            String value = token.substring(separator + 1);
             if (attributes.putIfAbsent(name, value) != null) {
                 throw new IOException("duplicate changeset attribute '" + name + "' at "
                         + file + ":" + line);
@@ -244,15 +251,9 @@ public final class FormattedSqlChangelog {
     }
 
     private static int attributeSeparator(String token) {
-        int colon = token.indexOf(':');
-        int equals = token.indexOf('=');
-        if (colon < 0) {
-            return equals;
-        }
-        if (equals < 0) {
-            return colon;
-        }
-        return Math.min(colon, equals);
+        // Liquibase formatted SQL uses name:value; an XML-style name=value is
+        // not a recognised changeset attribute.
+        return token.indexOf(':');
     }
 
     private static List<String> splitAttributes(String text, Path file, int line) throws IOException {
@@ -317,12 +318,12 @@ public final class FormattedSqlChangelog {
         private static String stringAttribute(Map<String, String> attributes, String name,
                                               String defaultValue) {
             String value = attributes.get(name);
-            return value == null ? defaultValue : value;
+            return value == null ? defaultValue : unquote(value);
         }
 
         private static String nullableAttribute(Map<String, String> attributes, String name) {
             String value = attributes.get(name);
-            return value == null || value.isBlank() ? null : value;
+            return value == null || value.isBlank() ? null : unquote(value);
         }
 
         private boolean booleanAttribute(Map<String, String> attributes, String name,
@@ -331,12 +332,15 @@ public final class FormattedSqlChangelog {
             if (value == null) {
                 return defaultValue;
             }
-            Boolean parsed = LiquibaseBoolean.parse(value);
-            if (parsed == null) {
+            // Liquibase's formatted-SQL parser uses Boolean.parseBoolean on an
+            // unquoted word; accept only the unambiguous true/false spellings
+            // and fail closed on anything else (including quoted values and
+            // XML/LiquibaseBoolean spellings such as yes/on/1).
+            if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
                 throw new IOException("malformed boolean changeset attribute '" + name + ":" + value
                         + "' at " + file + ":" + line);
             }
-            return parsed;
+            return Boolean.parseBoolean(value);
         }
 
         private void forwardLine(int lineNumber, String text) {
@@ -373,6 +377,9 @@ public final class FormattedSqlChangelog {
                 }
             }
             String runWith = attributes.get("runWith");
+            if (runWith != null) {
+                runWith = unquote(runWith);
+            }
             if (runWith != null && !runWith.equalsIgnoreCase("jdbc")) {
                 throw new IOException("changeset runWith:" + runWith
                         + " is not supported by the linter at " + file + ":" + line);
