@@ -97,6 +97,23 @@ class RoutineArgumentNamingRuleTest {
                 + " RETURN QUERY SELECT 1 FROM app.t FOR UPDATE; END;").isEmpty());
     }
 
+    /**
+     * {@code RETURNS TABLE} columns are OUT parameters and use the {@code o_}
+     * prefix.
+     */
+    @Test
+    void reportsReturnsTableColumnsAsOutParameters() {
+        List<Rule.Violation> violations = new RoutineArgumentNamingRule().check(context(SqlSource.Kind.ROUTINE_BODY,
+                "CREATE FUNCTION app.f(i_x integer) RETURNS TABLE (x integer) AS $$ SELECT i_x $$ LANGUAGE sql;"));
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().message().contains("'x'"));
+        assertTrue(violations.getFirst().message().contains("o_"));
+
+        assertTrue(new RoutineArgumentNamingRule().check(context(SqlSource.Kind.ROUTINE_BODY,
+                "CREATE FUNCTION app.f(i_x integer) RETURNS TABLE (o_x integer)"
+                        + " AS $$ SELECT i_x $$ LANGUAGE sql;")).isEmpty());
+    }
+
     @Test
     void ignoresSqlLanguageBodies() {
         assertTrue(new RoutineArgumentNamingRule().check(context(SqlSource.Kind.ROUTINE_BODY,

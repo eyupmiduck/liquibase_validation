@@ -11,20 +11,17 @@ import java.util.*;
  * Extracts the stored-routine bodies from SQL units and re-lexes each body with
  * absolute offsets, lines and columns.
  *
- * <p>The outer {@code CREATE FUNCTION}/{@code CREATE PROCEDURE} statement exposes
- * a dollar-quoted body as one {@link TokenType#DOLLAR_STRING} token. Body rules
- * need the tokens inside that string, and a finding must point at the original
- * file. This helper finds the {@code AS $$...$$} or {@code AS $tag$...$tag$}
- * token, re-lexes its content with the original offset base, and returns the
- * tokens with absolute positions.
+ * <p>The outer {@code CREATE FUNCTION}/{@code CREATE PROCEDURE} statement hides
+ * its body inside a string literal or an SQL-standard body. This helper parses
+ * the declaration header (name, parameters and {@code RETURNS TABLE} output
+ * columns) independently of the body form, then extracts the body tokens with
+ * absolute positions: dollar-quoted and single-quoted {@code AS} bodies are
+ * re-lexed, {@code BEGIN ATOMIC ... END} keeps the statement tokens up to its
+ * matching {@code END}, and {@code RETURN expr} keeps the tokens of the return
+ * expression.
  *
  * <p>A unit with no routine declaration is treated as a bare body and its own
- * tokens are returned, so a hand-written body fragment can still be checked. A
- * declaration is only recognised through its {@code AS $$...$$}/{@code AS
- * $tag$...$tag$} body form. If a unit contains no recognised declaration, the
- * whole unit falls back to the bare-body treatment. A unit that mixes a
- * recognised declaration with an unsupported one is not re-scanned as a whole,
- * so the unsupported declaration's tokens are not checked.
+ * tokens are returned, so a hand-written body fragment can still be checked.
  */
 public final class RoutineBodies {
 
@@ -85,29 +82,135 @@ public final class RoutineBodies {
             if (close < 0) {
                 continue;
             }
-            int as = indexOf(tokens, "AS", close + 1);
-            if (as < 0 || as + 1 >= tokens.size()) {
-                continue;
+            List<Parameter> parameters = new ArrayList<>(parameters(tokens, open, close));
+            int bodySearchStart = close + 1;
+            if (word(tokens, bodySearchStart, "RETURNS") && word(tokens, bodySearchStart + 1, "TABLE")
+                    && bodySearchStart + 2 < tokens.size()
+                    && isPunctuation(tokens.get(bodySearchStart + 2), "(")) {
+                int tableOpen = bodySearchStart + 2;
+                int tableClose = matchingParen(tokens, tableOpen);
+                if (tableClose < 0) {
+                    continue;
+                }
+                parameters.addAll(tableParameters(tokens, tableOpen, tableClose));
+                bodySearchStart = tableClose + 1;
             }
-            Token body = tokens.get(as + 1);
-            if (body.type() != TokenType.DOLLAR_STRING) {
-                continue;
-            }
-            Body parsed = body(unit, body, name, kind, parameters(tokens, open, close));
+            ParsedBody parsed = parseBody(unit, tokens, bodySearchStart, name, kind,
+                    List.copyOf(parameters));
             if (parsed != null) {
-                // Only a declaration recognised through its AS + dollar-string
-                // body is treated as a declaration. A unit with no recognised
-                // declaration falls back to the bare-body treatment below; a
-                // mixed unit is not re-scanned as a whole.
                 declaration = true;
-                bodies.add(parsed);
-                i = as + 1;
+                bodies.add(parsed.body());
+                i = parsed.endIndex() - 1;
             }
         }
         if (!declaration) {
             bodies.add(new Body(unit, null, Kind.UNKNOWN, List.of(), unit.tokens()));
         }
         return List.copyOf(bodies);
+    }
+
+    private static ParsedBody parseBody(SqlUnit unit, List<Token> tokens, int from,
+                                        String name, Kind kind, List<Parameter> parameters) {
+        for (int i = from; i + 1 < tokens.size(); i++) {
+            if (tokens.get(i).matchesKeyword("AS")) {
+                Token bodyToken = tokens.get(i + 1);
+                if (bodyToken.type() == TokenType.DOLLAR_STRING
+                        || bodyToken.type() == TokenType.STRING
+                        || bodyToken.type() == TokenType.E_STRING) {
+                    Body body = literalBody(unit, bodyToken, name, kind, parameters);
+                    if (body != null) {
+                        return new ParsedBody(body, i + 2);
+                    }
+                }
+            }
+        }
+        for (int i = from; i + 1 < tokens.size(); i++) {
+            if (word(tokens, i, "BEGIN") && word(tokens, i + 1, "ATOMIC")) {
+                int end = matchingAtomicEnd(tokens, i);
+                if (end >= 0) {
+                    List<Token> bodyTokens = slice(unit.tokens(), tokens.get(i).startOffset(),
+                            tokens.get(end).endOffset());
+                    return new ParsedBody(new Body(unit, name, kind, parameters, bodyTokens), end + 1);
+                }
+            }
+        }
+        for (int i = from; i < tokens.size(); i++) {
+            if (tokens.get(i).matchesKeyword("RETURN")) {
+                int end = returnEnd(tokens, i);
+                Token last = tokens.get(end - 1);
+                List<Token> bodyTokens = slice(unit.tokens(), tokens.get(i).startOffset(),
+                        last.endOffset());
+                return new ParsedBody(new Body(unit, name, kind, parameters, bodyTokens), end);
+            }
+        }
+        return null;
+    }
+
+    private static int matchingAtomicEnd(List<Token> tokens, int begin) {
+        int depth = 0;
+        int caseDepth = 0;
+        for (int i = begin; i < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (token.matchesKeyword("CASE")) {
+                caseDepth++;
+            } else if (token.matchesKeyword("BEGIN")) {
+                depth++;
+            } else if (token.matchesKeyword("END")) {
+                if (caseDepth > 0) {
+                    caseDepth--;
+                } else if (depth > 0) {
+                    depth--;
+                    if (depth == 0) {
+                        return i;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int returnEnd(List<Token> tokens, int start) {
+        int parenDepth = 0;
+        for (int i = start; i < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (isPunctuation(token, "(")) {
+                parenDepth++;
+            } else if (isPunctuation(token, ")")) {
+                if (parenDepth > 0) {
+                    parenDepth--;
+                }
+            } else if (parenDepth == 0 && isPunctuation(token, ";")) {
+                return Math.max(i, start + 1);
+            }
+        }
+        return tokens.size();
+    }
+
+    private static List<Token> slice(List<Token> all, int startOffset, int endOffset) {
+        return all.stream()
+                .filter(token -> token.startOffset() >= startOffset && token.endOffset() <= endOffset)
+                .toList();
+    }
+
+    private static Body literalBody(SqlUnit unit, Token bodyToken, String name, Kind kind,
+                                    List<Parameter> parameters) {
+        if (bodyToken.type() == TokenType.DOLLAR_STRING) {
+            return body(unit, bodyToken, name, kind, parameters);
+        }
+        String text = bodyToken.text();
+        int quote = text.indexOf('\'');
+        if (quote < 0 || !text.endsWith("'") || text.length() <= quote + 1) {
+            return null;
+        }
+        String content = text.substring(quote + 1, text.length() - 1).replace("''", "'");
+        List<Token> tokens = SqlLexer.tokenize(content,
+                bodyToken.startOffset() + quote + 1,
+                bodyToken.line(),
+                bodyToken.column() + quote + 1);
+        return new Body(unit, name, kind, parameters, tokens);
+    }
+
+    private record ParsedBody(Body body, int endIndex) {
     }
 
     private static Body body(SqlUnit unit, Token body, String name, Kind kind, List<Parameter> parameters) {
@@ -154,6 +257,44 @@ public final class RoutineBodies {
         }
         addParameter(segment, parameters);
         return List.copyOf(parameters);
+    }
+
+    /**
+     * Parses {@code RETURNS TABLE (...)} columns as OUT parameters. Table columns
+     * are named parameters in PostgreSQL's function signature and follow the
+     * declared input parameters.
+     */
+    private static List<Parameter> tableParameters(List<Token> tokens, int open, int close) {
+        List<Parameter> parameters = new ArrayList<>();
+        List<Token> segment = new ArrayList<>();
+        int depth = 0;
+        for (int i = open + 1; i < close; i++) {
+            Token token = tokens.get(i);
+            if (isPunctuation(token, "(")) {
+                depth++;
+            } else if (isPunctuation(token, ")")) {
+                depth--;
+            }
+            if (depth == 0 && isPunctuation(token, ",")) {
+                addTableParameter(segment, parameters);
+                segment = new ArrayList<>();
+            } else {
+                segment.add(token);
+            }
+        }
+        addTableParameter(segment, parameters);
+        return List.copyOf(parameters);
+    }
+
+    private static void addTableParameter(List<Token> segment, List<Parameter> parameters) {
+        if (segment.size() < 2) {
+            return;
+        }
+        Token name = segment.getFirst();
+        String identifier = identifier(name);
+        if (identifier != null) {
+            parameters.add(new Parameter(identifier, ParameterMode.OUT, name));
+        }
     }
 
     private static void addParameter(List<Token> segment, List<Parameter> parameters) {

@@ -129,18 +129,45 @@ class RoutineBodiesTest {
     }
 
     @Test
-    void skipsASingleQuotedBodyAndADeclarationWithoutABody() {
-        // Neither form has an AS + dollar-string body, so the declaration is not
-        // recognised and the unit falls back to the bare-body treatment.
-        List<RoutineBodies.Body> singleQuoted = RoutineBodies.find(List.of(unit(
-                "CREATE FUNCTION f() RETURNS int AS 'SELECT 1' LANGUAGE sql;")));
-        assertEquals(1, singleQuoted.size());
-        assertEquals(RoutineBodies.Kind.UNKNOWN, singleQuoted.getFirst().kind());
+    void extractsSingleQuotedBeginAtomicAndReturnBodies() {
+        RoutineBodies.Body singleQuoted = RoutineBodies.find(List.of(unit(
+                "CREATE FUNCTION app.f(i_x integer) RETURNS integer AS 'SELECT i_x' LANGUAGE sql;"))).getFirst();
+        assertEquals("app.f", singleQuoted.name());
+        assertEquals(RoutineBodies.Kind.FUNCTION, singleQuoted.kind());
+        assertEquals(List.of("i_x"), singleQuoted.parameters().stream().map(RoutineBodies.Parameter::name).toList());
+        assertTrue(singleQuoted.tokens().stream().anyMatch(token -> token.matchesKeyword("SELECT")));
+
+        RoutineBodies.Body atomic = RoutineBodies.find(List.of(unit(
+                "CREATE FUNCTION app.g(i_x int) RETURNS int LANGUAGE sql"
+                        + " BEGIN ATOMIC SELECT i_x; SELECT i_x + 1; END;"))).getFirst();
+        assertEquals(RoutineBodies.Kind.FUNCTION, atomic.kind());
+        assertEquals(List.of("i_x"), atomic.parameters().stream().map(RoutineBodies.Parameter::name).toList());
+        assertEquals(2, atomic.tokens().stream().filter(token -> token.matchesKeyword("SELECT")).count());
+        assertTrue(atomic.tokens().stream().anyMatch(token -> token.matchesKeyword("END")));
+
+        RoutineBodies.Body returned = RoutineBodies.find(List.of(unit(
+                "CREATE FUNCTION app.h(i_x int) RETURNS int LANGUAGE sql RETURN i_x + 1;"))).getFirst();
+        assertEquals(RoutineBodies.Kind.FUNCTION, returned.kind());
+        assertEquals(List.of("i_x"), returned.parameters().stream().map(RoutineBodies.Parameter::name).toList());
+        assertTrue(returned.tokens().stream().anyMatch(token -> token.matchesKeyword("RETURN")));
 
         List<RoutineBodies.Body> missingBody = RoutineBodies.find(List.of(unit(
-                "CREATE FUNCTION f() RETURNS int LANGUAGE sql RETURN 1;")));
+                "CREATE FUNCTION f() RETURNS int LANGUAGE sql;")));
         assertEquals(1, missingBody.size());
         assertEquals(RoutineBodies.Kind.UNKNOWN, missingBody.getFirst().kind());
+    }
+
+    @Test
+    void parsesReturnsTableColumnsAsOutParameters() {
+        RoutineBodies.Body body = RoutineBodies.find(List.of(unit(
+                "CREATE FUNCTION app.f(i_x integer) RETURNS TABLE (x integer, y text)"
+                        + " AS $$ SELECT 1, 'a' $$ LANGUAGE sql;"))).getFirst();
+
+        assertEquals(List.of("i_x", "x", "y"),
+                body.parameters().stream().map(RoutineBodies.Parameter::name).toList());
+        assertEquals(List.of(RoutineBodies.ParameterMode.IN, RoutineBodies.ParameterMode.OUT,
+                        RoutineBodies.ParameterMode.OUT),
+                body.parameters().stream().map(RoutineBodies.Parameter::mode).toList());
     }
 
     @Test

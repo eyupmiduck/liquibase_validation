@@ -403,8 +403,11 @@ declaration's named parameters and the locals a PL/pgSQL body declares in a
 `DECLARE` block or as a `FOR` loop target. It is an error and on by default.
 
 Unnamed parameters (`integer`, `double precision`) and SQL-language bodies have
-no names to check. A name in a comment or a string is ignored, and
-`SELECT ... FOR UPDATE` is not mistaken for a loop declaration.
+no local names to check. `RETURNS TABLE` columns are OUT parameters and must use
+the `o_` prefix. Parameters are parsed from the declaration header for
+dollar-quoted, single-quoted, `BEGIN ATOMIC` and `RETURN` bodies alike. A name in
+a comment or a string is ignored, and `SELECT ... FOR UPDATE` is not mistaken for
+a loop declaration.
 
 ```sql
 -- Reported: the parameter and the local lack their prefixes.
