@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <!-- runOnChange re-executes after an edit, and CREATE TABLE is not repeatable,
+         so forcing the second run must fail rather than silently pass. -->
+    <changeSet id="001-run-on-change" author="lee.horner" dbms="postgresql" runOnChange="true">
+        <sql>CREATE TABLE rehearsal_run_on_change
+             (
+                 id integer
+             );</sql>
+        <rollback>
+            <sql>DROP TABLE rehearsal_run_on_change;</sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

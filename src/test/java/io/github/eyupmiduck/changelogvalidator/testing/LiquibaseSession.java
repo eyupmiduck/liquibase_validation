@@ -3,6 +3,8 @@ package io.github.eyupmiduck.changelogvalidator.testing;
 import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
+import liquibase.change.CheckSum;
+import liquibase.changelog.ChangeSet;
 import liquibase.database.Database;
 import liquibase.database.DatabaseFactory;
 import liquibase.database.jvm.JdbcConnection;
@@ -11,6 +13,8 @@ import liquibase.resource.ClassLoaderResourceAccessor;
 import liquibase.resource.ResourceAccessor;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -135,6 +139,46 @@ public final class LiquibaseSession implements AutoCloseable {
     }
 
     /**
+     * Makes every applied {@code runOnChange} changeset in this changelog look
+     * changed, so the next {@link #apply()} re-executes it exactly as an edited
+     * {@code runOnChange} changeset would. Each affected tracking row gets a
+     * checksum that cannot match its content; a normal changeset's checksum is
+     * left alone. The returned ids are the changesets that will re-run.
+     *
+     * @return the {@code runOnChange} changeset ids forced to re-execute
+     */
+    public List<String> forceRunOnChangeReexecution() {
+        List<String> forced = new ArrayList<>();
+        try {
+            List<ChangeSet> runOnChange = liquibase.getDatabaseChangeLog().getChangeSets().stream()
+                    .filter(ChangeSet::isRunOnChange)
+                    .toList();
+            CheckSum different = CheckSum.compute("lv-875.17 force runOnChange re-execution");
+            String table = quote(database.getLiquibaseSchemaName()) + "."
+                    + quote(database.getDatabaseChangeLogTableName());
+            try (PreparedStatement statement = ((JdbcConnection) database.getConnection())
+                    .getWrappedConnection().prepareStatement("UPDATE " + table
+                            + " SET md5sum = ? WHERE id = ? AND author = ? AND filename = ?")) {
+                for (ChangeSet changeSet : runOnChange) {
+                    statement.setString(1, different.toString());
+                    statement.setString(2, changeSet.getId());
+                    statement.setString(3, changeSet.getAuthor());
+                    statement.setString(4, changeSet.getFilePath());
+                    int updated = statement.executeUpdate();
+                    if (updated != 1) {
+                        throw new IllegalStateException("expected one tracking row for changeset "
+                                + changeSet.getId() + " in " + changeSet.getFilePath() + ", updated " + updated);
+                    }
+                    forced.add(changeSet.getId());
+                }
+            }
+        } catch (LiquibaseException | SQLException e) {
+            throw new IllegalStateException("could not force runOnChange re-execution: " + e.getMessage(), e);
+        }
+        return List.copyOf(forced);
+    }
+
+    /**
      * Rolls back the most recently applied changeset, returning its id. This is
      * the changeset-at-a-time counterpart to {@link #rollbackAll()}.
      *
@@ -174,6 +218,10 @@ public final class LiquibaseSession implements AutoCloseable {
         }
         Collections.reverse(rolledBack);
         return List.copyOf(rolledBack);
+    }
+
+    private static String quote(String identifier) {
+        return '"' + identifier.replace("\"", "\"\"") + '"';
     }
 
     @Override

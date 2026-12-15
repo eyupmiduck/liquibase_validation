@@ -1098,9 +1098,14 @@ rollback. Override `stepWiseRollback()` to `false` only when the changelog
 contains a `runAlways` changeset. The default rollback assertion also checks
 each managed schema is present exactly when it was in the baseline.
 
-`ChangelogReapplyContract` applies the changelog and its fixtures twice; the
-second run must apply no changeset and must not error. It proves that
-`runOnChange`, preconditions and repeatable definitions are safe to re-run.
+`ChangelogReapplyContract` applies the changelog and its fixtures twice. Before
+the second run it marks every applied `runOnChange` changeset as changed, so
+those changesets re-execute exactly as they would after a real edit; the second
+run must not error and must leave the catalog unchanged. The remaining
+changesets must apply nothing. It proves that `runOnChange` definitions,
+preconditions and repeatable changesets are safe to re-run. Override
+`reExecutesRunOnChangeChangesets()` to `false` to check only the recorded no-op
+behavior.
 
 Both contracts read the changelog and fixtures from the project profile. Two
 profile fields cover the awkward cases:
