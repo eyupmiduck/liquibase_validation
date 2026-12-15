@@ -999,8 +999,12 @@ no object was inspected, so a misspelled schema cannot pass.
 `AuditColumnsContract` checks that every base and partitioned table (not a
 partition) in the profile's managed schemas has `created_at` and `updated_at` as
 `timestamptz NOT NULL DEFAULT now()` and an enabled unrestricted
-`BEFORE UPDATE ... FOR EACH ROW` trigger. The contract fails when the schema set
-contains no table, so a misconfigured schema cannot pass.
+`BEFORE UPDATE ... FOR EACH ROW` trigger running an expected trigger function.
+`expectedTriggerFunctions()` defaults to `<schema>.set_updated_at` for each
+audited schema, so an unrelated `UPDATE` trigger (for example an immutability
+trigger) cannot satisfy the convention; override it for another function name,
+or return an empty collection to accept any suitable trigger. The contract fails
+when the schema set contains no table, so a misconfigured schema cannot pass.
 
 Override `probeTables()` with a schema-to-table map to run the behavioral probe
 on a real row: it verifies the trigger refreshes `updated_at` and preserves

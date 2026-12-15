@@ -237,6 +237,31 @@ class AuditColumnsCheckTest {
     }
 
     /**
+     * With an expected trigger function configured, an unrelated unrestricted
+     * {@code BEFORE UPDATE} trigger does not satisfy the convention.
+     */
+    @Test
+    void reportsAnUnrelatedTriggerWhenAnExpectedFunctionIsConfigured() throws Exception {
+        execute("CREATE OR REPLACE FUNCTION unaudited.reject_update() RETURNS trigger LANGUAGE plpgsql AS $$"
+                + " BEGIN RAISE EXCEPTION 'immutable'; END; $$");
+        execute("""
+                CREATE TABLE unaudited.immutable (
+                    id integer PRIMARY KEY,
+                    created_at timestamptz NOT NULL DEFAULT now(),
+                    updated_at timestamptz NOT NULL DEFAULT now()
+                )
+                """);
+        execute("CREATE TRIGGER immutable BEFORE UPDATE ON unaudited.immutable"
+                + " FOR EACH ROW EXECUTE FUNCTION unaudited.reject_update()");
+
+        List<String> problems = problems(AuditColumnsCheck.findViolations(
+                connection, List.of("unaudited"), List.of("unaudited.set_updated_at")));
+
+        assertEquals(List.of("unaudited.immutable: no enabled BEFORE UPDATE FOR EACH ROW trigger using "
+                + "unaudited.set_updated_at"), problems);
+    }
+
+    /**
      * Column-restricted and WHEN-clause triggers do not refresh every update and
      * must not satisfy the convention.
      */

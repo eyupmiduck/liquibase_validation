@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
  * <p>The catalog check ({@link #findViolations}) is structural: it verifies the
  * columns and that a suitable unrestricted ({@code BEFORE UPDATE ... FOR EACH
  * ROW}, with no {@code UPDATE OF} column list and no {@code WHEN} clause)
- * trigger exists. The behavioral probe
+ * trigger exists, optionally from a configured set of trigger functions. The
+ * behavioral probe
  * ({@link #probeUpdate}) goes further and verifies on a real row that an
  * {@code UPDATE} refreshes {@code updated_at} and preserves {@code created_at},
  * rolling the change back afterwards.
@@ -69,6 +70,8 @@ public final class AuditColumnsCheck {
                        THEN pg_get_expr(d.adbin, d.adrelid) END) AS updated_default,
                    (SELECT count(*)
                     FROM pg_catalog.pg_trigger t
+                    JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+                    JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
                     WHERE t.tgrelid = c.oid
                         AND NOT t.tgisinternal
                         AND t.tgenabled IN ('O', 'A')
@@ -76,7 +79,9 @@ public final class AuditColumnsCheck {
                         AND (t.tgtype & 2) <> 0
                         AND (t.tgtype & 16) <> 0
                         AND t.tgattr = ''::int2vector
-                        AND t.tgqual IS NULL) AS update_triggers
+                        AND t.tgqual IS NULL
+                        AND (cardinality(?::text[]) = 0
+                             OR pn.nspname || '.' || p.proname = ANY (?::text[]))) AS update_triggers
             FROM pg_catalog.pg_class c
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
             LEFT JOIN pg_catalog.pg_attribute a
@@ -98,10 +103,10 @@ public final class AuditColumnsCheck {
 
     /**
      * Finds every base table in {@code schemas} that does not follow the
-     * audit-column convention: a missing or mistyped {@code created_at} or
-     * {@code updated_at}, a column that is nullable or whose default is not
-     * {@code now()}, or a table with no enabled {@code BEFORE UPDATE ... FOR
-     * EACH ROW} trigger.
+     * audit-column convention, accepting any suitable trigger function. Use
+     * {@link #findViolations(Connection, Collection, Collection)} when the
+     * project has a known trigger function: an unrelated {@code BEFORE UPDATE}
+     * trigger must not satisfy the convention.
      *
      * @param connection an open connection to the database to check
      * @param schemas    the schemas whose tables are checked
@@ -111,16 +116,57 @@ public final class AuditColumnsCheck {
      *                                  schema that does not exist
      */
     public static List<Violation> findViolations(Connection connection, Collection<String> schemas) throws SQLException {
+        return findViolations(connection, schemas, List.of());
+    }
+
+    /**
+     * Finds every base table in {@code schemas} that does not follow the
+     * audit-column convention: a missing or mistyped {@code created_at} or
+     * {@code updated_at}, a column that is nullable or whose default is not
+     * {@code now()}, or a table with no enabled unrestricted {@code BEFORE
+     * UPDATE ... FOR EACH ROW} trigger.
+     *
+     * <p>When {@code expectedTriggerFunctions} is non-empty, the trigger must
+     * also run one of those functions, named {@code schema.function}. An
+     * unrelated trigger function (for example an immutability trigger) then no
+     * longer satisfies the convention. An empty collection accepts any suitable
+     * trigger, preserving the historical behavior.
+     *
+     * @param connection                an open connection to the database to check
+     * @param schemas                   the schemas whose tables are checked
+     * @param expectedTriggerFunctions  the allowed trigger functions as
+     *                                  {@code schema.function}, or empty to
+     *                                  accept any function
+     * @return the violations, ordered by schema and table
+     * @throws SQLException             if the catalog cannot be read
+     * @throws IllegalArgumentException if a schema is missing, or a schema or
+     *                                  expected function name is blank
+     */
+    public static List<Violation> findViolations(Connection connection, Collection<String> schemas,
+                                                 Collection<String> expectedTriggerFunctions)
+            throws SQLException {
+        Objects.requireNonNull(expectedTriggerFunctions, "expectedTriggerFunctions");
         if (schemas.isEmpty()) {
             throw new IllegalArgumentException("at least one schema is required");
         }
+        for (String function : expectedTriggerFunctions) {
+            if (function == null || function.isBlank()) {
+                throw new IllegalArgumentException("expected trigger function names must not be blank");
+            }
+        }
         String[] names = schemas.toArray(String[]::new);
+        String[] expected = expectedTriggerFunctions.toArray(String[]::new);
         List<Violation> violations = new ArrayList<>();
         Array schemaArray = connection.createArrayOf("text", names);
+        Array expectedArray = connection.createArrayOf("text", expected);
         try {
             assertSchemasExist(connection, schemaArray, schemas);
             try (PreparedStatement statement = connection.prepareStatement(VIOLATION_QUERY)) {
-                statement.setArray(1, schemaArray);
+                // The expected-function placeholders are in the SELECT subquery,
+                // so they precede the outer schema placeholder in the text.
+                statement.setArray(1, expectedArray);
+                statement.setArray(2, expectedArray);
+                statement.setArray(3, schemaArray);
                 try (ResultSet resultSet = statement.executeQuery()) {
                     while (resultSet.next()) {
                         String schema = resultSet.getString("schema_name");
@@ -134,14 +180,18 @@ public final class AuditColumnsCheck {
                                 resultSet.getString("updated_not_null"),
                                 resultSet.getString("updated_default"));
                         if (resultSet.getInt("update_triggers") == 0) {
-                            violations.add(new Violation(schema, table,
-                                    "no enabled BEFORE UPDATE FOR EACH ROW trigger"));
+                            String problem = expected.length == 0
+                                    ? "no enabled BEFORE UPDATE FOR EACH ROW trigger"
+                                    : "no enabled BEFORE UPDATE FOR EACH ROW trigger using "
+                                            + String.join(", ", expectedTriggerFunctions);
+                            violations.add(new Violation(schema, table, problem));
                         }
                     }
                 }
             }
         } finally {
             schemaArray.free();
+            expectedArray.free();
         }
         return violations;
     }

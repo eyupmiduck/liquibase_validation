@@ -16,9 +16,12 @@ import java.util.Map;
  *
  * <p>A consumer extends this class and returns its one {@link ProjectProfile}
  * from {@link #projectProfile()}; {@link #auditedSchemas()} defaults to the
- * profile's managed schemas. Override {@link #probeTables()} with a schema to
- * table-list map to run the behavioral probe; leave it empty to run only the
- * catalog check. A probe table must contain at least one row.
+ * profile's managed schemas. {@link #expectedTriggerFunctions()} defaults to
+ * each schema's {@code set_updated_at} function, so an unrelated
+ * {@code BEFORE UPDATE} trigger cannot satisfy the convention. Override
+ * {@link #probeTables()} with a schema to table-list map to run the behavioral
+ * probe; leave it empty to run only the catalog check. A probe table must
+ * contain at least one row.
  */
 public abstract class AuditColumnsContract extends PostgresTestBase {
 
@@ -30,6 +33,20 @@ public abstract class AuditColumnsContract extends PostgresTestBase {
      */
     protected Collection<String> auditedSchemas() {
         return projectProfile().managedSchemas();
+    }
+
+    /**
+     * The trigger functions an unrestricted {@code BEFORE UPDATE} trigger must
+     * run, as {@code schema.function}. The default is each audited schema's
+     * {@code set_updated_at}. Return an empty collection to accept any suitable
+     * trigger function.
+     *
+     * @return the expected trigger functions
+     */
+    protected Collection<String> expectedTriggerFunctions() {
+        return auditedSchemas().stream()
+                .map(schema -> schema + ".set_updated_at")
+                .toList();
     }
 
     /**
@@ -50,7 +67,8 @@ public abstract class AuditColumnsContract extends PostgresTestBase {
     @Test
     void auditColumnsFollowTheConvention() throws Exception {
         try (Connection owner = openOwnerConnection()) {
-            RoutineAssertions.assertAuditColumnsFollowConvention(owner, auditedSchemas());
+            RoutineAssertions.assertAuditColumnsFollowConvention(
+                    owner, auditedSchemas(), expectedTriggerFunctions());
         }
     }
 
