@@ -1,10 +1,11 @@
 # Keep Maven dependencies and GitHub Actions current.
 #
-# Minor and patch updates are grouped into a single PR per ecosystem to reduce
-# noise; major updates arrive as individual PRs so they get a real review.
-# The shared auto-merge workflow gates on dependabot/fetch-metadata's
-# update-type (not on this label or group name), so a major update still needs a
-# manual merge.
+# Only grouped minor/patch updates to test libraries are eligible for
+# auto-merge (see dependabot-automerge.yml, which passes grouped-only: true).
+# GitHub Actions and Maven build plugins (plus build tooling and the main
+# runtime dependency) are deliberately not grouped, so Dependabot raises
+# individual PRs for them and a human must review and merge. Major updates are
+# always individual PRs because groups only include minor and patch updates.
 version: 2
 updates:
   - package-ecosystem: maven
@@ -20,9 +21,23 @@ updates:
     commit-message:
       prefix: deps
     groups:
-      maven-minor-patch:
+      # Explicit allow-list of test libraries. Do not add build plugins,
+      # org.jacoco/org.pitest tooling, or the runtime snakeyaml dependency here:
+      # anything outside this group produces an individual PR and is never
+      # auto-merged. Maven dependency names are groupId:artifactId.
+      maven-test-libraries:
         patterns:
-          - "*"
+          - "org.junit:*"
+          - "org.junit.jupiter:*"
+          - "com.networknt:json-schema-validator"
+          - "tools.jackson:*"
+          - "tools.jackson.core:*"
+          - "org.testcontainers:*"
+          - "org.jooq:*"
+          - "jakarta.xml.bind:*"
+          - "org.liquibase:*"
+          - "org.slf4j:*"
+          - "org.postgresql:*"
         update-types:
           - minor
           - patch
@@ -39,13 +54,5 @@ updates:
       - dependencies
     commit-message:
       prefix: deps
-    groups:
-      # GitHub Actions tags are semver-like (v1, v2-beta), which Dependabot
-      # resolves to a release level; a major tag therefore stays outside this
-      # group and gets its own PR, as the header comment promises.
-      github-actions-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+    # Intentionally no groups: each Action update gets its own PR and is never
+    # auto-merged, because actions run in the publish job with packages: write.
