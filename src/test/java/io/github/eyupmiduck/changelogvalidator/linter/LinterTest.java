@@ -379,7 +379,7 @@ class LinterTest {
     void suppressesFindingsWithAnInlineComment() throws IOException {
         List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule()))
                 .lint(List.of(inlineChangeSet("""
-                        -- liquibase-linter:ignore reason=accepted for this test
+                        -- liquibase-linter:ignore test-forbidden-word reason=accepted for this test
                         SELECT bad""")));
 
         assertTrue(findings.isEmpty(), findings.toString());
@@ -395,8 +395,9 @@ class LinterTest {
                         -- liquibase-linter:ignore test-opt-in reason=accepted
                         SELECT bad""")));
 
-        assertEquals(1, findings.size(), findings.toString());
+        assertEquals(2, findings.size(), findings.toString());
         assertEquals(RULE_ID, findings.getFirst().ruleId());
+        assertEquals("unused-inline-suppression", findings.get(1).ruleId());
     }
 
     /**
@@ -462,7 +463,7 @@ class LinterTest {
     void acceptsAnIndentedSuppression() throws IOException {
         List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule()))
                 .lint(List.of(inlineChangeSet("""
-                        \t-- liquibase-linter:ignore reason=accepted
+                        \t-- liquibase-linter:ignore test-forbidden-word reason=accepted
                         SELECT bad""")));
 
         assertTrue(findings.isEmpty(), findings.toString());
@@ -500,7 +501,7 @@ class LinterTest {
     void suppressesFindingsInsideARoutineBody() throws IOException {
         SqlSource source = new SqlSource(SqlSource.Kind.ROUTINE_BODY, null, """
                 CREATE FUNCTION f() RETURNS void AS $$
-                -- liquibase-linter:ignore reason=accepted in the body
+                -- liquibase-linter:ignore test-forbidden-word reason=accepted in the body
                 BEGIN
                     PERFORM bad;
                 END;
@@ -512,6 +513,94 @@ class LinterTest {
         List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(List.of(changeSet));
 
         assertTrue(findings.isEmpty(), findings.toString());
+    }
+
+    /**
+     * Blanket suppressions and rule ids after reason= are rejected.
+     */
+    @Test
+    void rejectsBlanketSuppressionsAndIdsAfterReason() {
+        assertThrows(IllegalArgumentException.class, () -> Linter.withRules(List.of(new ForbiddenWordRule()))
+                .lint(List.of(inlineChangeSet("""
+                        -- liquibase-linter:ignore * reason=oops
+                        SELECT bad"""))));
+        assertThrows(IllegalArgumentException.class, () -> Linter.withRules(List.of(new ForbiddenWordRule()))
+                .lint(List.of(inlineChangeSet("""
+                        -- liquibase-linter:ignore reason=oops
+                        SELECT bad"""))));
+        IllegalArgumentException afterReason = assertThrows(IllegalArgumentException.class,
+                () -> Linter.withRules(List.of(new ForbiddenWordRule()))
+                        .lint(List.of(inlineChangeSet("""
+                                -- liquibase-linter:ignore reason=oops test-forbidden-word
+                                SELECT bad"""))));
+        assertTrue(afterReason.getMessage().contains("before reason"), afterReason.getMessage());
+    }
+
+    /**
+     * The no-space directive form is accepted when it names an explicit rule.
+     */
+    @Test
+    void acceptsTheNoSpaceSuppressionForm() throws IOException {
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule()))
+                .lint(List.of(inlineChangeSet("""
+                        --liquibase-linter:ignore test-forbidden-word reason=accepted
+                        SELECT bad""")));
+
+        assertTrue(findings.isEmpty(), findings.toString());
+    }
+
+    /**
+     * A rollback-only suppression does not hide a forward finding.
+     */
+    @Test
+    void rollbackSuppressionDoesNotHideAForwardFinding() throws IOException {
+        SqlSource forward = new SqlSource(SqlSource.Kind.INLINE_SQL, null, "SELECT bad",
+                true, ";", true, null, 1);
+        SqlSource rollback = new SqlSource(SqlSource.Kind.INLINE_SQL, null,
+                "-- liquibase-linter:ignore test-forbidden-word reason=rollback only\nSELECT 1",
+                true, ";", true, null, 1);
+        ChangeSet changeSet = new ChangeSet("cs-1", "me", Path.of("/changelog.xml"), true, false,
+                null, null, null, List.of(forward), true, List.of(rollback));
+
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(List.of(changeSet));
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.ruleId().equals(RULE_ID)),
+                findings.toString());
+    }
+
+    /**
+     * An unused named suppression is reported as a stale error.
+     */
+    @Test
+    void reportsUnusedSuppressionsAsStale() throws IOException {
+        Linter linter = Linter.withRules(List.of(new ForbiddenWordRule()));
+        List<Finding> findings = linter.lint(List.of(inlineChangeSet("""
+                -- liquibase-linter:ignore test-forbidden-word reason=not needed
+                SELECT 1""")));
+
+        assertEquals(1, findings.size(), findings.toString());
+        assertEquals("unused-inline-suppression", findings.getFirst().ruleId());
+        assertEquals(Severity.ERROR, findings.getFirst().severity());
+        assertTrue(findings.getFirst().message().contains("stale"), findings.toString());
+        assertTrue(linter.fails(findings));
+    }
+
+    /**
+     * A suppression applies only to the statement it precedes, not a later
+     * statement in the same direction.
+     */
+    @Test
+    void scopesSuppressionToTheFollowingStatement() throws IOException {
+        List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule()))
+                .lint(List.of(inlineChangeSet("""
+                        -- liquibase-linter:ignore test-forbidden-word reason=first only
+                        SELECT 1;
+                        SELECT bad""")));
+
+        assertTrue(findings.stream().anyMatch(finding -> finding.ruleId().equals(RULE_ID)),
+                findings.toString());
+        assertTrue(findings.stream().anyMatch(finding -> finding.ruleId().equals("unused-inline-suppression")),
+                findings.toString());
     }
 
     /**

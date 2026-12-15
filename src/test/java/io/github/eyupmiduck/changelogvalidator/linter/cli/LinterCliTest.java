@@ -452,7 +452,7 @@ class LinterCliTest {
         Path root = changelog("suppressed", """
                 <changeSet id="001-bad" author="a" dbms="postgresql">
                     <sql>
-                        -- liquibase-linter:ignore reason=accepted for this test
+                        -- liquibase-linter:ignore changeset-run-in-transaction-required reason=accepted for this test
                         CREATE INDEX CONCURRENTLY idx ON t (c);
                     </sql>
                 </changeSet>
@@ -482,6 +482,47 @@ class LinterCliTest {
 
         assertEquals(2, result.code());
         assertTrue(result.err().contains("reason"), result.err());
+    }
+
+    /**
+     * A blanket or rule-less suppression fails closed with exit 2.
+     */
+    @Test
+    void rejectsBlanketInlineSuppression() throws IOException {
+        Path root = changelog("blanket-suppression", """
+                <changeSet id="001-bad" author="a" dbms="postgresql">
+                    <sql>
+                        -- liquibase-linter:ignore reason=too broad
+                        CREATE INDEX CONCURRENTLY idx ON t (c);
+                    </sql>
+                </changeSet>
+                """);
+
+        Result result = run("--changelog-root", root.toString());
+
+        assertEquals(2, result.code());
+        assertTrue(result.err().contains("explicit rule ids"), result.err());
+    }
+
+    /**
+     * An unused named suppression is stale and fails the run.
+     */
+    @Test
+    void failsOnStaleInlineSuppression() throws IOException {
+        Path root = changelog("stale-suppression", """
+                <changeSet id="001-ok" author="a">
+                    <sql>
+                        -- liquibase-linter:ignore changeset-run-in-transaction-required reason=not needed
+                        SELECT 1;
+                    </sql>
+                </changeSet>
+                """);
+
+        Result result = run("--changelog-root", root.toString());
+
+        assertEquals(1, result.code(), result.err());
+        assertTrue(result.out().contains("unused inline suppression"), result.out());
+        assertTrue(result.err().contains("1 finding: 1 error"), result.err());
     }
 
     /**

@@ -758,23 +758,23 @@ A changeset can suppress findings with a line comment in its forward or rollback
 SQL (including a routine body), instead of adding a whitelist entry:
 
 ```sql
--- liquibase-linter:ignore reason=accepted for this test
+-- liquibase-linter:ignore changeset-run-in-transaction-required reason=accepted for this test
 CREATE INDEX CONCURRENTLY idx ON t (c);
 ```
 
-The directive applies to the whole changeset. It can name one or more rule ids (comma or whitespace separated); without
-a rule id it suppresses every rule:
+The directive names one or more explicit rule ids (comma or whitespace separated)
+before `reason=`; blanket `*` and rule-less suppressions are rejected. It applies
+only to the statement and direction (forward or rollback) it precedes; a
+rollback suppression cannot hide a forward finding. A named rule id must be a
+registered rule and an unused suppression is reported as stale and fails the run.
+Both `-- liquibase-linter:ignore` and `--liquibase-linter:ignore` are accepted.
 
-```sql
--- liquibase-linter:ignore changeset-run-in-transaction-required reason=...
-```
-
-The `reason=` value is required and non-empty, and a named rule id must be a
-registered rule. A malformed suppression fails the run (exit `2`) rather than
-silently hiding a finding. A file-level project-analysis finding (one with no
-changeset) cannot be suppressed this way; use a whitelist entry for it.
-Suppressions are scanned when the run loads SQL; a project-rules-only run still
-does not read SQL files, so it does not apply inline suppressions.
+The `reason=` value is required and non-empty. A malformed suppression fails the
+run (exit `2`) rather than silently hiding a finding. A file-level
+project-analysis finding (one with no changeset) cannot be suppressed this way;
+use a whitelist entry for it. Suppressions are scanned when the run loads SQL; a
+project-rules-only run still does not read SQL files, so it does not apply inline
+suppressions.
 
 ### Tokenizer
 
