@@ -347,7 +347,14 @@ public final class CatalogSnapshot {
     }
 
     private static String constraintQuery() {
-        return "SELECT 'constraint/' || n.nspname || '.' || c.relname || '.' || con.conname, "
+        // PostgreSQL 18 stores a named NOT NULL constraint per column. RENAME
+        // COLUMN updates its definition but not conname, so key it by the table
+        // and column instead: a renamed column then matches a fresh build that
+        // generated a different constraint name. The name is not part of the
+        // document, because it is exactly what differs.
+        return "SELECT CASE WHEN con.contype = 'n' "
+                + "THEN 'constraint/' || n.nspname || '.' || c.relname || '.' || a.attname || '/not_null' "
+                + "ELSE 'constraint/' || n.nspname || '.' || c.relname || '.' || con.conname END, "
                 + "jsonb_pretty(jsonb_build_object("
                 + "'type', con.contype, "
                 + "'definition', pg_get_constraintdef(con.oid, true), "
@@ -358,7 +365,10 @@ public final class CatalogSnapshot {
                 + "FROM pg_constraint con "
                 + "JOIN pg_class c ON c.oid = con.conrelid "
                 + "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                + "WHERE n.nspname = ANY (?)";
+                + "LEFT JOIN pg_attribute a ON con.contype = 'n' "
+                + "AND a.attrelid = con.conrelid AND a.attnum = con.conkey[1] "
+                + "WHERE n.nspname = ANY (?) "
+                + "AND (con.contype <> 'n' OR (a.attnum IS NOT NULL AND NOT a.attisdropped))";
     }
 
     private static String indexQuery() {

@@ -241,6 +241,36 @@ class CatalogSnapshotTest extends PostgresTestBase {
     }
 
     /**
+     * A NOT NULL column renamed on PostgreSQL 18 keeps its old constraint name,
+     * while a fresh build generates a new one. The snapshot must key the
+     * constraint by table and column, so the two schemas still compare equal.
+     */
+    @Test
+    void renamedNotNullColumnComparesEqualOnPostgres18() throws SQLException {
+        String freshDatabase = "catalog_fresh_" + Integer.toUnsignedString(UUID.randomUUID().hashCode(), 16);
+        String schema = "rename_fixture";
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("CREATE SCHEMA " + schema);
+            statement.execute("CREATE TABLE " + schema + ".renamed (a integer NOT NULL)");
+            statement.execute("ALTER TABLE " + schema + ".renamed RENAME COLUMN a TO b");
+        }
+        createDatabase(freshDatabase);
+        try (Connection fresh = openAdminConnection(freshDatabase);
+             Statement statement = fresh.createStatement()) {
+            statement.execute("CREATE SCHEMA " + schema);
+            statement.execute("CREATE TABLE " + schema + ".renamed (b integer NOT NULL)");
+        }
+        try (Connection fresh = openAdminConnection(freshDatabase)) {
+            Map<String, String> renamed = CatalogSnapshot.capture(scratch, List.of(schema));
+            Map<String, String> built = CatalogSnapshot.capture(fresh, List.of(schema));
+
+            CatalogSnapshot.assertEquivalent(CatalogSnapshot.compare(built, renamed));
+        } finally {
+            dropDatabase(freshDatabase);
+        }
+    }
+
+    /**
      * Extension-owned objects (for example {@code citext}'s functions) are not
      * captured, even though they live in the captured {@code public} schema.
      */
