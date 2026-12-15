@@ -89,6 +89,30 @@ class BlockRawAlterTableRuleTest {
     }
 
     /**
+     * IF EXISTS and ONLY prefixes are skipped when extracting the table name,
+     * and the finding points at the ALTER token on its line and column.
+     */
+    @Test
+    void handlesIfExistsAndOnlyAndReportsAlterLocation() {
+        List<Rule.Violation> ifExists = check("ALTER TABLE IF EXISTS s.t ADD COLUMN c int;");
+        assertEquals(1, ifExists.size());
+        assertTrue(ifExists.getFirst().message().contains("on s.t "), ifExists.getFirst().message());
+
+        List<Rule.Violation> only = check("ALTER TABLE ONLY s.t\n  ADD COLUMN c int;");
+        assertEquals(1, only.size());
+        assertTrue(only.getFirst().message().contains("on s.t "), only.getFirst().message());
+        assertEquals(1, only.getFirst().line());
+        assertEquals(1, only.getFirst().column());
+
+        List<Rule.Violation> both = check("SELECT 1;\nALTER TABLE IF EXISTS ONLY app.t\n  ADD COLUMN c int;");
+        assertEquals(1, both.size());
+        Rule.Violation violation = both.getFirst();
+        assertTrue(violation.message().contains("on app.t "), violation.message());
+        assertEquals(2, violation.line());
+        assertEquals(1, violation.column());
+    }
+
+    /**
      * A schema-qualified and a quoted table name are described by their
      * normalized parts.
      */

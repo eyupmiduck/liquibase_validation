@@ -105,6 +105,28 @@ class RequireNotValidConstraintRuleTest {
     }
 
     /**
+     * IF EXISTS and ONLY prefixes are skipped when extracting the table name,
+     * the same-changeset fresh-table exemption applies to them, and the finding
+     * points at the ADD token.
+     */
+    @Test
+    void handlesIfExistsAndOnlyAndReportsTheAddLocation() {
+        for (String prefix : List.of("IF EXISTS ", "ONLY ", "IF EXISTS ONLY ")) {
+            String sql = "CREATE TABLE s.t (x integer); ALTER TABLE " + prefix
+                    + "s.t ADD CONSTRAINT c CHECK (x > 0)";
+            assertTrue(check(sql).isEmpty(), prefix);
+
+            List<Rule.Violation> violations = check("ALTER TABLE " + prefix
+                    + "s.t\n  ADD CONSTRAINT c CHECK (x > 0)");
+            assertEquals(1, violations.size(), prefix);
+            Rule.Violation violation = violations.getFirst();
+            assertTrue(violation.message().contains("existing table s.t"), violation.message());
+            assertEquals(2, violation.line(), prefix);
+            assertEquals(3, violation.column(), prefix);
+        }
+    }
+
+    /**
      * A validating constraint in a later ADD clause is still reported; an earlier
      * clause that is not a CHECK/FOREIGN KEY must not abandon the statement.
      */
