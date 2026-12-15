@@ -117,6 +117,19 @@ class RequireConcurrentIndexCreationRuleTest {
     }
 
     /**
+     * A plain {@code CREATE INDEX} inside an anonymous {@code DO} block is
+     * reported, while the concurrent form is accepted.
+     */
+    @Test
+    void reportsIndexesInsideDoBlocks() {
+        assertEquals(1, new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("DO $$ BEGIN CREATE INDEX idx ON t (c); END $$;")).size());
+        assertTrue(new RequireConcurrentIndexCreationRule()
+                .check(RuleTestSupport.context("DO $$ BEGIN CREATE INDEX CONCURRENTLY idx ON t (c); END $$;"))
+                .isEmpty());
+    }
+
+    /**
      * A plain {@code CREATE INDEX} in rollback SQL is reported too.
      */
     @Test

@@ -3,6 +3,7 @@ package io.github.eyupmiduck.changelogvalidator.linter.rules;
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
+import io.github.eyupmiduck.changelogvalidator.linter.model.DoBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 
 import java.util.ArrayList;
@@ -43,6 +44,10 @@ final class ConcurrentIndexes {
             for (SqlStatement statement : unit.statements()) {
                 candidates.addAll(candidates(RuleSupport.nonTriviaWithin(unit.tokens(), statement), unit));
             }
+            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+                candidates.addAll(candidates(body.tokens().stream().filter(token -> !token.isTrivia()).toList(),
+                        unit));
+            }
         }
         return List.copyOf(candidates);
     }
@@ -58,18 +63,24 @@ final class ConcurrentIndexes {
         Set<String> tables = new HashSet<>();
         for (SqlUnit unit : units) {
             for (SqlStatement statement : unit.statements()) {
-                List<Token> tokens = RuleSupport.nonTriviaWithin(unit.tokens(), statement);
-                for (int i = 0; i < tokens.size(); i++) {
-                    if (tokens.get(i).matchesKeyword("CREATE")) {
-                        String table = RuleSupport.createdTableAt(tokens, i);
-                        if (table != null) {
-                            tables.add(table);
-                        }
-                    }
-                }
+                createdTables(RuleSupport.nonTriviaWithin(unit.tokens(), statement), tables);
+            }
+            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+                createdTables(body.tokens().stream().filter(token -> !token.isTrivia()).toList(), tables);
             }
         }
         return tables;
+    }
+
+    private static void createdTables(List<Token> tokens, Set<String> tables) {
+        for (int i = 0; i < tokens.size(); i++) {
+            if (tokens.get(i).matchesKeyword("CREATE")) {
+                String table = RuleSupport.createdTableAt(tokens, i);
+                if (table != null) {
+                    tables.add(table);
+                }
+            }
+        }
     }
 
     private static List<Candidate> candidates(List<Token> tokens, SqlUnit unit) {

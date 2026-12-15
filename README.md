@@ -423,7 +423,8 @@ takes the same lock. The structured change types that render to `ALTER TABLE`
 structured change cannot hide one. The dollar-quoted body of a stored routine
 is opaque and not scanned as a caller's raw statement, while top-level
 statements beside a routine declaration in a routine file are still checked.
-The rule is an error and on by default. A project whose changelog
+SQL inside an anonymous `DO $$ ... $$` block is re-lexed and checked too. The
+rule is an error and on by default. A project whose changelog
 genuinely needs a raw `ALTER TABLE` accepts it with a whitelist entry.
 
 ```xml

@@ -7,6 +7,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
+import io.github.eyupmiduck.changelogvalidator.linter.model.DoBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 
 import java.util.ArrayList;
@@ -142,55 +143,64 @@ public final class RequireNotValidConstraintRule implements Rule {
     private void collect(List<SqlUnit> units, Set<String> createdTables, List<Violation> violations) {
         for (SqlUnit unit : units) {
             for (SqlStatement statement : unit.statements()) {
-                List<Token> tokens = RuleSupport.nonTriviaWithin(unit.tokens(), statement);
-                for (int i = 0; i < tokens.size(); i++) {
-                    if (!tokens.get(i).matchesKeyword("ALTER") || !TokenWords.at(tokens, i + 1, "TABLE")) {
-                        continue;
-                    }
-                    int cursor = i + 2;
-                    if (TokenWords.at(tokens, cursor, "IF") && TokenWords.at(tokens, cursor + 1, "EXISTS")) {
-                        cursor += 2;
-                    }
-                    if (TokenWords.at(tokens, cursor, "ONLY")) {
-                        cursor++;
-                    }
-                    String table = RuleSupport.qualifiedName(tokens, cursor);
-                    if (table == null) {
-                        continue;
-                    }
-                    int end = commandEnd(tokens, cursor);
-                    for (int add = nextAdd(tokens, cursor, end); add >= 0;
-                         add = nextAdd(tokens, add + 1, end)) {
-                        int constraint = add + 1;
-                        if (TokenWords.at(tokens, constraint, "CONSTRAINT")) {
-                            constraint++;
-                            if (constraint < end
-                                    && RuleSupport.identifier(tokens.get(constraint)) != null) {
-                                constraint++;
-                            }
-                        }
-                        // The CONSTRAINT keyword is optional: ADD <name> CHECK (...).
-                        if (constraint < end && RuleSupport.identifier(tokens.get(constraint)) != null
-                                && (TokenWords.at(tokens, constraint + 1, "CHECK")
-                                || TokenWords.at(tokens, constraint + 1, "FOREIGN"))) {
-                            constraint++;
-                        }
-                        boolean check = constraint < end && TokenWords.at(tokens, constraint, "CHECK");
-                        boolean foreign = constraint < end && TokenWords.at(tokens, constraint, "FOREIGN");
-                        if ((!check && !foreign) || notValid(tokens, add, end)
-                                || RuleSupport.containsTable(createdTables, table)) {
-                            continue;
-                        }
-                        Token token = tokens.get(add);
-                        violations.add(new Violation(
-                                "ALTER TABLE ... ADD CONSTRAINT",
-                                "ADD CONSTRAINT on existing table " + table
-                                        + " scans the table while holding a blocking lock",
-                                "Add it NOT VALID, then VALIDATE CONSTRAINT separately"
-                                        + " (ddl_utils.add_check_constraint/add_foreign_key do this).",
-                                unit.file(), token.line(), token.column()));
+                collectTokens(RuleSupport.nonTriviaWithin(unit.tokens(), statement),
+                        unit, createdTables, violations);
+            }
+            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+                collectTokens(body.tokens().stream().filter(token -> !token.isTrivia()).toList(),
+                        unit, createdTables, violations);
+            }
+        }
+    }
+
+    private void collectTokens(List<Token> tokens, SqlUnit unit, Set<String> createdTables,
+                               List<Violation> violations) {
+        for (int i = 0; i < tokens.size(); i++) {
+            if (!tokens.get(i).matchesKeyword("ALTER") || !TokenWords.at(tokens, i + 1, "TABLE")) {
+                continue;
+            }
+            int cursor = i + 2;
+            if (TokenWords.at(tokens, cursor, "IF") && TokenWords.at(tokens, cursor + 1, "EXISTS")) {
+                cursor += 2;
+            }
+            if (TokenWords.at(tokens, cursor, "ONLY")) {
+                cursor++;
+            }
+            String table = RuleSupport.qualifiedName(tokens, cursor);
+            if (table == null) {
+                continue;
+            }
+            int end = commandEnd(tokens, cursor);
+            for (int add = nextAdd(tokens, cursor, end); add >= 0;
+                 add = nextAdd(tokens, add + 1, end)) {
+                int constraint = add + 1;
+                if (TokenWords.at(tokens, constraint, "CONSTRAINT")) {
+                    constraint++;
+                    if (constraint < end
+                            && RuleSupport.identifier(tokens.get(constraint)) != null) {
+                        constraint++;
                     }
                 }
+                // The CONSTRAINT keyword is optional: ADD <name> CHECK (...).
+                if (constraint < end && RuleSupport.identifier(tokens.get(constraint)) != null
+                        && (TokenWords.at(tokens, constraint + 1, "CHECK")
+                        || TokenWords.at(tokens, constraint + 1, "FOREIGN"))) {
+                    constraint++;
+                }
+                boolean check = constraint < end && TokenWords.at(tokens, constraint, "CHECK");
+                boolean foreign = constraint < end && TokenWords.at(tokens, constraint, "FOREIGN");
+                if ((!check && !foreign) || notValid(tokens, add, end)
+                        || RuleSupport.containsTable(createdTables, table)) {
+                    continue;
+                }
+                Token token = tokens.get(add);
+                violations.add(new Violation(
+                        "ALTER TABLE ... ADD CONSTRAINT",
+                        "ADD CONSTRAINT on existing table " + table
+                                + " scans the table while holding a blocking lock",
+                        "Add it NOT VALID, then VALIDATE CONSTRAINT separately"
+                                + " (ddl_utils.add_check_constraint/add_foreign_key do this).",
+                        unit.file(), token.line(), token.column()));
             }
         }
     }

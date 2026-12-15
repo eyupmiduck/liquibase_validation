@@ -131,6 +131,16 @@ class RequireNotValidConstraintRuleTest {
     }
 
     /**
+     * An {@code ALTER TABLE ... ADD CONSTRAINT} inside an anonymous {@code DO}
+     * block is inspected.
+     */
+    @Test
+    void checksConstraintsInsideDoBlocks() {
+        assertEquals(1, check("DO $$ BEGIN ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0); END $$;").size());
+        assertTrue(check("DO $$ BEGIN ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0) NOT VALID; END $$;").isEmpty());
+    }
+
+    /**
      * The rollback direction is checked against its own created tables.
      */
     @Test

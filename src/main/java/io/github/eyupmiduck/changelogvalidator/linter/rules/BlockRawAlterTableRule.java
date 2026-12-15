@@ -7,6 +7,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
+import io.github.eyupmiduck.changelogvalidator.linter.model.DoBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 
 import java.util.ArrayList;
@@ -216,27 +217,33 @@ public final class BlockRawAlterTableRule implements Rule {
                 continue;
             }
             for (SqlStatement statement : unit.commands()) {
-                List<Token> tokens = RuleSupport.nonTriviaWithin(unit.tokens(), statement);
-                int from = 0;
-                while (from < tokens.size()) {
-                    int alter = alterTableAt(tokens, from);
-                    if (alter < 0) {
-                        break;
-                    }
-                    int end = commandEnd(tokens, alter);
-                    List<Token> command = tokens.subList(alter, end);
-                    Token token = tokens.get(alter);
-                    String table = RuleSupport.qualifiedName(command, tableNameStart(command));
-                    String hint = wrapperHint(command);
-                    violations.add(new Violation(
-                            "ALTER TABLE",
-                            "raw ALTER TABLE" + (table == null ? "" : " on " + table)
-                                    + " bypasses the ddl_utils lock-aware wrappers; " + hint,
-                            "Call the matching ddl_utils function/procedure instead of a hand-written ALTER TABLE.",
-                            unit.file(), token.line(), token.column()));
-                    from = Math.max(end, alter + 1);
-                }
+                collect(RuleSupport.nonTriviaWithin(unit.tokens(), statement), unit, violations);
             }
+            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+                collect(body.tokens().stream().filter(token -> !token.isTrivia()).toList(), unit, violations);
+            }
+        }
+    }
+
+    private void collect(List<Token> tokens, SqlUnit unit, List<Violation> violations) {
+        int from = 0;
+        while (from < tokens.size()) {
+            int alter = alterTableAt(tokens, from);
+            if (alter < 0) {
+                break;
+            }
+            int end = commandEnd(tokens, alter);
+            List<Token> command = tokens.subList(alter, end);
+            Token token = tokens.get(alter);
+            String table = RuleSupport.qualifiedName(command, tableNameStart(command));
+            String hint = wrapperHint(command);
+            violations.add(new Violation(
+                    "ALTER TABLE",
+                    "raw ALTER TABLE" + (table == null ? "" : " on " + table)
+                            + " bypasses the ddl_utils lock-aware wrappers; " + hint,
+                    "Call the matching ddl_utils function/procedure instead of a hand-written ALTER TABLE.",
+                    unit.file(), token.line(), token.column()));
+            from = Math.max(end, alter + 1);
         }
     }
 

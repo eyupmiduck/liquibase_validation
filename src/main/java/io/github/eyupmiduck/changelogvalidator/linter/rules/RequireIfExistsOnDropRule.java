@@ -6,6 +6,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.Severity;
 import io.github.eyupmiduck.changelogvalidator.linter.SqlUnit;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
+import io.github.eyupmiduck.changelogvalidator.linter.model.DoBodies;
 import io.github.eyupmiduck.changelogvalidator.linter.sql.SqlStatement;
 
 import java.util.ArrayList;
@@ -72,31 +73,37 @@ public final class RequireIfExistsOnDropRule implements Rule {
     private void collect(List<SqlUnit> units, List<Violation> violations) {
         for (SqlUnit unit : units) {
             for (SqlStatement statement : unit.statements()) {
-                List<Token> tokens = RuleSupport.nonTriviaWithin(unit.tokens(), statement);
-                for (int i = 0; i < tokens.size(); i++) {
-                    if (!tokens.get(i).matchesKeyword("DROP")) {
-                        continue;
-                    }
-                    int cursor = i + 1;
-                    if (cursor >= tokens.size() || !isObjectKind(tokens.get(cursor))) {
-                        continue;
-                    }
-                    String kind = tokens.get(cursor).text().toUpperCase(Locale.ROOT);
-                    cursor++;
-                    if (kind.equals("INDEX") && TokenWords.at(tokens, cursor, "CONCURRENTLY")) {
-                        cursor++;
-                    }
-                    if (TokenWords.at(tokens, cursor, "IF") && TokenWords.at(tokens, cursor + 1, "EXISTS")) {
-                        continue;
-                    }
-                    Token token = tokens.get(i);
-                    violations.add(new Violation(
-                            "DROP " + kind,
-                            "DROP " + kind + " without IF EXISTS fails when the object is already gone",
-                            "Add IF EXISTS so the changeset is safely re-runnable.",
-                            unit.file(), token.line(), token.column()));
-                }
+                scan(RuleSupport.nonTriviaWithin(unit.tokens(), statement), unit, violations);
             }
+            for (DoBodies.Body body : DoBodies.find(List.of(unit))) {
+                scan(body.tokens().stream().filter(token -> !token.isTrivia()).toList(), unit, violations);
+            }
+        }
+    }
+
+    private void scan(List<Token> tokens, SqlUnit unit, List<Violation> violations) {
+        for (int i = 0; i < tokens.size(); i++) {
+            if (!tokens.get(i).matchesKeyword("DROP")) {
+                continue;
+            }
+            int cursor = i + 1;
+            if (cursor >= tokens.size() || !isObjectKind(tokens.get(cursor))) {
+                continue;
+            }
+            String kind = tokens.get(cursor).text().toUpperCase(Locale.ROOT);
+            cursor++;
+            if (kind.equals("INDEX") && TokenWords.at(tokens, cursor, "CONCURRENTLY")) {
+                cursor++;
+            }
+            if (TokenWords.at(tokens, cursor, "IF") && TokenWords.at(tokens, cursor + 1, "EXISTS")) {
+                continue;
+            }
+            Token token = tokens.get(i);
+            violations.add(new Violation(
+                    "DROP " + kind,
+                    "DROP " + kind + " without IF EXISTS fails when the object is already gone",
+                    "Add IF EXISTS so the changeset is safely re-runnable.",
+                    unit.file(), token.line(), token.column()));
         }
     }
 

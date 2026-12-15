@@ -155,6 +155,20 @@ class BlockRawAlterTableRuleTest {
     }
 
     /**
+     * An {@code ALTER TABLE} inside an anonymous {@code DO} block is re-lexed
+     * and reported, rather than hidden inside one opaque dollar string.
+     */
+    @Test
+    void reportsAlterTableInsideADoBlock() {
+        List<Rule.Violation> violations = check(
+                "DO $$ BEGIN ALTER TABLE dml_utils_data.migration_run ADD COLUMN note text; END $$;");
+
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().message().contains("on dml_utils_data.migration_run"));
+        assertEquals(1, violations.getFirst().line());
+    }
+
+    /**
      * An {@code ALTER TABLE} after another command in an unsplit source is still
      * reported.
      */

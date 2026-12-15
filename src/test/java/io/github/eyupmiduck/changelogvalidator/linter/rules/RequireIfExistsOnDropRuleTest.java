@@ -61,6 +61,17 @@ class RequireIfExistsOnDropRuleTest {
     }
 
     /**
+     * A {@code DROP} inside an anonymous {@code DO} block is inspected too.
+     */
+    @Test
+    void checksDropsInsideDoBlocks() {
+        assertEquals(1, check("DO $$ BEGIN DROP TABLE t; END $$;").size());
+        assertTrue(check("DO $$ BEGIN DROP TABLE IF EXISTS t; END $$;").isEmpty());
+        assertTrue(check("DO LANGUAGE plpgsql $body$ BEGIN DROP TABLE IF EXISTS t; END; $body$;").isEmpty());
+        assertEquals(1, check("DO LANGUAGE plpgsql $body$ BEGIN DROP TABLE t; END; $body$;").size());
+    }
+
+    /**
      * The rollback direction is checked.
      */
     @Test
