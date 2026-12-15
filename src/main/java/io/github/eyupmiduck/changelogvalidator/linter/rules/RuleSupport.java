@@ -404,6 +404,15 @@ final class RuleSupport {
             case ALTER_SYSTEM -> "ALTER SYSTEM";
             case VACUUM -> "VACUUM";
             case ALTER_TYPE_ADD_VALUE -> "ALTER TYPE ... ADD VALUE";
+            case CLUSTER -> "CLUSTER";
+            case ALTER_DATABASE_SET_TABLESPACE -> "ALTER DATABASE ... SET TABLESPACE";
+            case CREATE_SUBSCRIPTION -> "CREATE SUBSCRIPTION";
+            case DROP_SUBSCRIPTION -> "DROP SUBSCRIPTION";
+            case ALTER_SUBSCRIPTION_REFRESH_PUBLICATION -> "ALTER SUBSCRIPTION ... REFRESH PUBLICATION";
+            case DISCARD_ALL -> "DISCARD ALL";
+            case COMMIT_PREPARED -> "COMMIT PREPARED";
+            case ROLLBACK_PREPARED -> "ROLLBACK PREPARED";
+            case CALL_COMMITTING_PROCEDURE -> "CALL committing procedure";
         };
     }
 }

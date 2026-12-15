@@ -34,23 +34,36 @@ public final class SingleStatementRule implements Rule {
     public static final String ID = "changeset-single-statement";
 
     private final Integer pgVersion;
+    private final Set<String> committingProcedures;
 
     /**
-     * Creates the rule with an unknown PostgreSQL version, so version-gated
-     * statements are not classified.
+     * Creates the rule with an unknown PostgreSQL version and no configured
+     * committing procedures.
      */
     public SingleStatementRule() {
-        this(null);
+        this(null, Set.of());
     }
 
     /**
-     * Creates the rule.
+     * Creates the rule with no configured committing procedures.
      *
      * @param pgVersion the PostgreSQL major version for version-gated statements,
      *                  or null when unknown
      */
     public SingleStatementRule(Integer pgVersion) {
+        this(pgVersion, Set.of());
+    }
+
+    /**
+     * Creates the rule.
+     *
+     * @param pgVersion            the PostgreSQL major version for version-gated
+     *                             statements, or null when unknown
+     * @param committingProcedures glob patterns for committing {@code CALL}s
+     */
+    public SingleStatementRule(Integer pgVersion, Set<String> committingProcedures) {
         this.pgVersion = pgVersion;
+        this.committingProcedures = Set.copyOf(committingProcedures);
     }
 
     @Override
@@ -82,7 +95,7 @@ public final class SingleStatementRule implements Rule {
         }
         for (SqlUnit unit : applicable) {
             List<Classification> classifications = TransactionForbiddenClassifier.classify(
-                    unit.tokens(), unit.commands(), pgVersion);
+                    unit.tokens(), unit.commands(), pgVersion, committingProcedures);
             Set<TransactionForbiddenClassifier.Family> reportedFamilies =
                     EnumSet.noneOf(TransactionForbiddenClassifier.Family.class);
             for (Classification classification : classifications) {

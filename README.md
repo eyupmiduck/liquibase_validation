@@ -220,8 +220,15 @@ reports a transaction-forbidden statement (`CREATE [UNIQUE] INDEX CONCURRENTLY`,
 `DROP INDEX CONCURRENTLY`, `REINDEX ... CONCURRENTLY`, `REINDEX
 SCHEMA`/`DATABASE`/`SYSTEM`, `ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY`,
 `VACUUM`, `CREATE`/`DROP DATABASE`, `CREATE`/`DROP TABLESPACE`, `ALTER SYSTEM`,
-and, before PostgreSQL 12, `ALTER TYPE ... ADD VALUE`) unless the changeset sets
-`runInTransaction="false"`. It checks forward and rollback SQL.
+bare `CLUSTER`, `ALTER DATABASE ... SET TABLESPACE`, `DISCARD ALL`,
+`COMMIT`/`ROLLBACK PREPARED`, replication commands (`CREATE`/`DROP SUBSCRIPTION`,
+`ALTER SUBSCRIPTION ... REFRESH PUBLICATION` and publication changes with
+refresh), a configured committing `CALL` procedure, and, before PostgreSQL 12,
+`ALTER TYPE ... ADD VALUE`) unless the changeset sets
+`runInTransaction="false"`. It checks forward and rollback SQL. The
+`committingProcedures` option (glob patterns such as `ddl_utils.ensure_*`) can
+be set on any of the three classifier rules and applies to both this rule and
+`changeset-single-statement`.
 
 ```xml
 <!-- Reported: CREATE INDEX CONCURRENTLY cannot run inside a transaction. -->
@@ -696,10 +703,12 @@ rules:
 | `include`   | opt-in rule ids to turn on                                                                                           |
 | `rules`     | per-rule `severity` override and free-form `options`                                                                 |
 
-The only option today is `routine-dynamic-sql`'s `allowedRoutines` (a list of
-`schema.name` routines that may build SQL dynamically). Unknown keys, an unknown
-rule id, and a malformed value fail fast, so a typo cannot silently disable a
-rule. An explicit `--config` path that does not exist fails with exit `2`; only
+Rule options include `routine-dynamic-sql`'s `allowedRoutines` (a list of
+`schema.name` routines that may build SQL dynamically), the classifier rules'
+`committingProcedures` (glob patterns for `CALL` procedures that commit), and
+the `knownTables` option on `project-foreign-key-target` and `project-ordering`.
+Unknown keys, an unknown rule id, and a malformed value fail fast, so a typo
+cannot silently disable a rule. An explicit `--config` path that does not exist fails with exit `2`; only
 the implicit default path falls back to the built-in defaults when absent. The
 shared `ChangelogLinterContract` likewise requires its `configFile()` to exist.
 

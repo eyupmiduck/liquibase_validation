@@ -56,7 +56,27 @@ class TransactionForbiddenClassifierTest {
                 Arguments.of("DROP TABLESPACE ts;", Family.DROP_TABLESPACE),
                 Arguments.of("ALTER SYSTEM SET x = '1';", Family.ALTER_SYSTEM),
                 Arguments.of("VACUUM;", Family.VACUUM),
-                Arguments.of("VACUUM FULL t;", Family.VACUUM));
+                Arguments.of("VACUUM FULL t;", Family.VACUUM),
+                Arguments.of("CLUSTER;", Family.CLUSTER),
+                Arguments.of("CLUSTER (VERBOSE);", Family.CLUSTER),
+                Arguments.of("ALTER DATABASE postgres SET TABLESPACE fast;",
+                        Family.ALTER_DATABASE_SET_TABLESPACE),
+                Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub;",
+                        Family.CREATE_SUBSCRIPTION),
+                Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
+                        + " WITH (create_slot = true);", Family.CREATE_SUBSCRIPTION),
+                Arguments.of("DROP SUBSCRIPTION sub;", Family.DROP_SUBSCRIPTION),
+                Arguments.of("ALTER SUBSCRIPTION sub REFRESH PUBLICATION;",
+                        Family.ALTER_SUBSCRIPTION_REFRESH_PUBLICATION),
+                Arguments.of("ALTER SUBSCRIPTION sub SET PUBLICATION pub;",
+                        Family.ALTER_SUBSCRIPTION_REFRESH_PUBLICATION),
+                Arguments.of("ALTER SUBSCRIPTION sub ADD PUBLICATION pub WITH (refresh = true);",
+                        Family.ALTER_SUBSCRIPTION_REFRESH_PUBLICATION),
+                Arguments.of("ALTER SUBSCRIPTION sub DROP PUBLICATION pub WITH (refresh = on);",
+                        Family.ALTER_SUBSCRIPTION_REFRESH_PUBLICATION),
+                Arguments.of("DISCARD ALL;", Family.DISCARD_ALL),
+                Arguments.of("COMMIT PREPARED 'gid';", Family.COMMIT_PREPARED),
+                Arguments.of("ROLLBACK PREPARED 'gid';", Family.ROLLBACK_PREPARED));
     }
 
     private static Stream<Arguments> allowedStatements() {
@@ -83,7 +103,22 @@ class TransactionForbiddenClassifierTest {
                 Arguments.of("CREATE SCHEMA x;"),
                 Arguments.of("SELECT 1;"),
                 Arguments.of("SELECT 'CREATE INDEX CONCURRENTLY';"),
-                Arguments.of("SELECT 'DROP DATABASE d';"));
+                Arguments.of("SELECT 'DROP DATABASE d';"),
+                Arguments.of("CLUSTER table_name;"),
+                Arguments.of("CLUSTER table_name USING table_name_pkey;"),
+                Arguments.of("ALTER DATABASE postgres SET search_path TO public;"),
+                Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
+                        + " WITH (create_slot = false);"),
+                Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
+                        + " WITH (connect = false);"),
+                Arguments.of("CREATE SUBSCRIPTION sub CONNECTION 'host=h dbname=d' PUBLICATION pub"
+                        + " WITH (slot_name = NONE);"),
+                Arguments.of("ALTER SUBSCRIPTION sub SET PUBLICATION pub WITH (refresh = false);"),
+                Arguments.of("ALTER SUBSCRIPTION sub ADD PUBLICATION pub WITH (refresh = off);"),
+                Arguments.of("ALTER SUBSCRIPTION sub DROP PUBLICATION pub WITH (refresh = 0);"),
+                Arguments.of("DISCARD PLANS;"),
+                Arguments.of("COMMIT;"),
+                Arguments.of("SELECT 'DISCARD ALL';"));
     }
 
     private static List<Family> families(String sql, Integer pgVersion) {
@@ -193,5 +228,38 @@ class TransactionForbiddenClassifierTest {
         assertEquals(Family.REINDEX_CONCURRENTLY,
                 TransactionForbiddenClassifier.familyOf(
                         SqlLexer.tokenize("\uFEFFREINDEX INDEX CONCURRENTLY idx"), 17).orElseThrow());
+    }
+    /**
+     * A configured committing CALL pattern classifies matching calls, but not
+     * unrelated procedures.
+     */
+    @Test
+    void classifiesConfiguredCommittingProcedures() {
+        java.util.Set<String> patterns = java.util.Set.of("ddl_utils.ensure_*");
+
+        assertEquals(java.util.Optional.of(Family.CALL_COMMITTING_PROCEDURE),
+                TransactionForbiddenClassifier.familyOf(
+                        SqlLexer.tokenize("CALL ddl_utils.ensure_schema('app');"), 17, patterns));
+        assertTrue(TransactionForbiddenClassifier.familyOf(
+                SqlLexer.tokenize("CALL other.proc();"), 17, patterns).isEmpty());
+        assertTrue(TransactionForbiddenClassifier.familyOf(
+                SqlLexer.tokenize("CALL ddl_utils.ensure_schema('app');"), 17).isEmpty());
+    }
+
+    /**
+     * Once a subscription's slot_name is set to NONE, dropping it is allowed
+     * inside a transaction; otherwise DROP SUBSCRIPTION is forbidden.
+     */
+    @Test
+    void tracksSlotlessDropSubscription() {
+        String sql = "ALTER SUBSCRIPTION sub SET (slot_name = NONE); DROP SUBSCRIPTION sub;";
+        assertTrue(TransactionForbiddenClassifier.classify(
+                SqlLexer.tokenize(sql), SqlStatementSplitter.split(sql), 17).isEmpty());
+
+        String stillAttached = "DROP SUBSCRIPTION other;";
+        assertEquals(List.of(Family.DROP_SUBSCRIPTION),
+                TransactionForbiddenClassifier.classify(SqlLexer.tokenize(stillAttached),
+                        SqlStatementSplitter.split(stillAttached), 17).stream()
+                        .map(Classification::family).toList());
     }
 }

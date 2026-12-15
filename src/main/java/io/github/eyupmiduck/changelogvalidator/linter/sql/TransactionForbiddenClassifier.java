@@ -6,7 +6,11 @@ import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenWords;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.regex.Pattern;
 
 /**
  * Classifies statements PostgreSQL forbids inside a transaction block.
@@ -36,18 +40,37 @@ public final class TransactionForbiddenClassifier {
      * @return the classifications, in statement order
      */
     public static List<Classification> classify(List<Token> tokens, List<SqlStatement> statements, Integer pgVersion) {
-        List<Token> words = tokens.stream().filter(token -> !token.isTrivia()).toList();
+        return classify(tokens, statements, pgVersion, Set.of());
+    }
+
+    /**
+     * Classifies every statement in {@code statements} by its tokens, including
+     * configured {@code CALL} procedures that commit internally.
+     *
+     * @param tokens               the tokens of the SQL the statements come from
+     * @param statements           the statements
+     * @param pgVersion            the PostgreSQL major version, or null when unknown
+     * @param committingProcedures glob patterns for {@code CALL} procedures that
+     *                             commit and therefore cannot run in a transaction
+     * @return the classifications, in statement order
+     */
+    public static List<Classification> classify(List<Token> tokens, List<SqlStatement> statements,
+                                                Integer pgVersion, Set<String> committingProcedures) {
+        List<Token> nonTrivia = tokens.stream().filter(token -> !token.isTrivia()).toList();
         List<Classification> classifications = new ArrayList<>();
+        Set<String> slotlessSubscriptions = new HashSet<>();
         int from = 0;
         for (SqlStatement statement : statements) {
-            while (from < words.size() && words.get(from).endOffset() <= statement.startOffset()) {
+            while (from < nonTrivia.size() && nonTrivia.get(from).endOffset() <= statement.startOffset()) {
                 from++;
             }
             int to = from;
-            while (to < words.size() && words.get(to).endOffset() <= statement.endOffset()) {
+            while (to < nonTrivia.size() && nonTrivia.get(to).endOffset() <= statement.endOffset()) {
                 to++;
             }
-            familyOf(words.subList(from, to), pgVersion)
+            List<Token> statementTokens = nonTrivia.subList(from, to);
+            noteSlotlessSubscription(statementTokens, slotlessSubscriptions);
+            familyOf(statementTokens, pgVersion, committingProcedures, slotlessSubscriptions)
                     .ifPresent(family -> classifications.add(new Classification(family, statement)));
         }
         return List.copyOf(classifications);
@@ -62,12 +85,36 @@ public final class TransactionForbiddenClassifier {
      * @return the family, or empty when the statement is allowed in a transaction
      */
     public static Optional<Family> familyOf(List<Token> statementTokens, Integer pgVersion) {
+        return familyOf(statementTokens, pgVersion, Set.of(), Set.of());
+    }
+
+    /**
+     * Classifies a single statement's tokens with configured committing
+     * routines.
+     *
+     * @param statementTokens      the statement's tokens; trivia is ignored
+     * @param pgVersion            the PostgreSQL major version, or null
+     * @param committingProcedures glob patterns for committing {@code CALL}s
+     * @return the family, or empty when the statement is allowed in a transaction
+     */
+    public static Optional<Family> familyOf(List<Token> statementTokens, Integer pgVersion,
+                                            Set<String> committingProcedures) {
+        return familyOf(statementTokens, pgVersion, committingProcedures, Set.of());
+    }
+
+    private static Optional<Family> familyOf(List<Token> statementTokens, Integer pgVersion,
+                                             Set<String> committingProcedures,
+                                             Set<String> slotlessSubscriptions) {
         List<Token> tokens = statementTokens.stream().filter(token -> !token.isTrivia()).toList();
         List<Token> words = tokens.stream()
                 .filter(token -> token.type() == TokenType.WORD)
                 .toList();
         if (words.isEmpty()) {
             return Optional.empty();
+        }
+        Optional<Family> committingCall = committingCall(tokens, committingProcedures);
+        if (committingCall.isPresent()) {
+            return committingCall;
         }
         if (TokenWords.startsWith(words, "VACUUM")) {
             return Optional.of(Family.VACUUM);
@@ -86,6 +133,36 @@ public final class TransactionForbiddenClassifier {
         }
         if (TokenWords.startsWith(words, "ALTER", "SYSTEM")) {
             return Optional.of(Family.ALTER_SYSTEM);
+        }
+        if (TokenWords.startsWith(words, "CLUSTER") && clusterHasNoTable(tokens)) {
+            return Optional.of(Family.CLUSTER);
+        }
+        if (TokenWords.startsWith(words, "ALTER", "DATABASE")
+                && TokenWords.adjacent(words, "SET", "TABLESPACE")) {
+            return Optional.of(Family.ALTER_DATABASE_SET_TABLESPACE);
+        }
+        if (TokenWords.startsWith(words, "DISCARD", "ALL")) {
+            return Optional.of(Family.DISCARD_ALL);
+        }
+        if (TokenWords.startsWith(words, "COMMIT", "PREPARED")) {
+            return Optional.of(Family.COMMIT_PREPARED);
+        }
+        if (TokenWords.startsWith(words, "ROLLBACK", "PREPARED")) {
+            return Optional.of(Family.ROLLBACK_PREPARED);
+        }
+        if (TokenWords.startsWith(words, "CREATE", "SUBSCRIPTION")
+                && createsSlot(tokens)) {
+            return Optional.of(Family.CREATE_SUBSCRIPTION);
+        }
+        if (TokenWords.startsWith(words, "DROP", "SUBSCRIPTION")) {
+            String name = subscriptionName(tokens, true);
+            if (name == null || !slotlessSubscriptions.contains(name)) {
+                return Optional.of(Family.DROP_SUBSCRIPTION);
+            }
+        }
+        if (TokenWords.startsWith(words, "ALTER", "SUBSCRIPTION")
+                && subscriptionRefresh(tokens)) {
+            return Optional.of(Family.ALTER_SUBSCRIPTION_REFRESH_PUBLICATION);
         }
         if (isIndexConcurrently(words, "CREATE")) {
             return Optional.of(Family.CREATE_INDEX_CONCURRENTLY);
@@ -266,6 +343,227 @@ public final class TransactionForbiddenClassifier {
         return false;
     }
 
+    private static Optional<Family> committingCall(List<Token> tokens, Set<String> committingProcedures) {
+        if (committingProcedures.isEmpty() || !TokenWords.startsWith(tokens, "CALL")) {
+            return Optional.empty();
+        }
+        int start = 1;
+        if (start >= tokens.size()) {
+            return Optional.empty();
+        }
+        String first = identifier(tokens.get(start));
+        if (first == null) {
+            return Optional.empty();
+        }
+        StringBuilder name = new StringBuilder(first);
+        int cursor = start + 1;
+        while (cursor + 1 < tokens.size() && isPunctuation(tokens.get(cursor), ".")) {
+            String next = identifier(tokens.get(cursor + 1));
+            if (next == null) {
+                break;
+            }
+            name.append('.').append(next);
+            cursor += 2;
+        }
+        String normalized = name.toString().toLowerCase(Locale.ROOT);
+        for (String pattern : committingProcedures) {
+            if (globMatches(pattern.toLowerCase(Locale.ROOT), normalized)) {
+                return Optional.of(Family.CALL_COMMITTING_PROCEDURE);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static String identifier(Token token) {
+        return switch (token.type()) {
+            case WORD -> token.text().toLowerCase(Locale.ROOT);
+            case QUOTED_IDENTIFIER -> token.identifier();
+            default -> null;
+        };
+    }
+
+    private static boolean globMatches(String pattern, String value) {
+        StringBuilder regex = new StringBuilder();
+        for (int i = 0; i < pattern.length(); i++) {
+            char character = pattern.charAt(i);
+            if (character == '*') {
+                regex.append(".*");
+            } else if (character == '?') {
+                regex.append('.');
+            } else {
+                regex.append(Pattern.quote(String.valueOf(character)));
+            }
+        }
+        return Pattern.compile(regex.toString()).matcher(value).matches();
+    }
+
+    private static boolean clusterHasNoTable(List<Token> tokens) {
+        int cursor = 1;
+        if (cursor < tokens.size() && isPunctuation(tokens.get(cursor), "(")) {
+            int close = matchingParen(tokens, cursor);
+            if (close < 0) {
+                return true;
+            }
+            cursor = close + 1;
+        }
+        return cursor >= tokens.size() || identifier(tokens.get(cursor)) == null;
+    }
+
+    private static boolean createsSlot(List<Token> tokens) {
+        Options options = options(tokens);
+        if (options.isFalse("connect") || options.isFalse("create_slot")) {
+            return false;
+        }
+        return !options.isNone("slot_name");
+    }
+
+    private static boolean subscriptionRefresh(List<Token> tokens) {
+        List<Token> words = tokens.stream().filter(token -> token.type() == TokenType.WORD).toList();
+        for (int i = 2; i + 1 < words.size(); i++) {
+            if (words.get(i).matchesKeyword("REFRESH")
+                    && words.get(i + 1).matchesKeyword("PUBLICATION")) {
+                return true;
+            }
+        }
+        boolean changesPublications = false;
+        for (int i = 0; i + 2 < tokens.size(); i++) {
+            if ((tokens.get(i).matchesKeyword("SET")
+                    || tokens.get(i).matchesKeyword("ADD")
+                    || tokens.get(i).matchesKeyword("DROP"))
+                    && tokens.get(i + 1).matchesKeyword("PUBLICATION")) {
+                changesPublications = true;
+                break;
+            }
+        }
+        if (!changesPublications) {
+            return false;
+        }
+        Options options = options(tokens);
+        return !options.isFalse("refresh");
+    }
+
+    private static void noteSlotlessSubscription(List<Token> statementTokens, Set<String> slotless) {
+        List<Token> tokens = statementTokens.stream().filter(token -> !token.isTrivia()).toList();
+        if (tokens.isEmpty()) {
+            return;
+        }
+        List<Token> words = tokens.stream().filter(token -> token.type() == TokenType.WORD).toList();
+        if (TokenWords.startsWith(words, "CREATE", "SUBSCRIPTION")) {
+            Options options = options(tokens);
+            if (options.isNone("slot_name")) {
+                String name = subscriptionName(tokens, false);
+                if (name != null) {
+                    slotless.add(name);
+                }
+            }
+            return;
+        }
+        if (!TokenWords.startsWith(words, "ALTER", "SUBSCRIPTION")) {
+            return;
+        }
+        List<Token> rest = tokens;
+        boolean slotNone = false;
+        for (int i = 0; i + 2 < rest.size(); i++) {
+            if (rest.get(i).matchesKeyword("SLOT_NAME")
+                    && isEquals(rest.get(i + 1))
+                    && rest.get(i + 2).matchesKeyword("NONE")) {
+                slotNone = true;
+                break;
+            }
+        }
+        if (slotNone) {
+            String name = subscriptionName(tokens, false);
+            if (name != null) {
+                slotless.add(name);
+            }
+        }
+    }
+
+    private static String subscriptionName(List<Token> tokens, boolean drop) {
+        int cursor = 2;
+        if (drop && TokenWords.at(tokens, cursor, "IF") && TokenWords.at(tokens, cursor + 1, "EXISTS")) {
+            cursor += 2;
+        }
+        if (cursor >= tokens.size()) {
+            return null;
+        }
+        return identifier(tokens.get(cursor));
+    }
+
+    private record Options(boolean has, boolean connectFalse, boolean createSlotFalse,
+                           boolean slotNameNone, boolean refreshFalse) {
+        private static Options empty() {
+            return new Options(false, false, false, false, false);
+        }
+
+        private boolean isFalse(String option) {
+            return switch (option) {
+                case "connect" -> connectFalse;
+                case "create_slot" -> createSlotFalse;
+                case "refresh" -> refreshFalse;
+                default -> false;
+            };
+        }
+
+        private boolean isNone(String option) {
+            return "slot_name".equals(option) && slotNameNone;
+        }
+    }
+
+    private static Options options(List<Token> tokens) {
+        boolean has = false;
+        boolean connectFalse = false;
+        boolean createSlotFalse = false;
+        boolean slotNameNone = false;
+        boolean refreshFalse = false;
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            if (!tokens.get(i).matchesKeyword("WITH") || !isPunctuation(tokens.get(i + 1), "(")) {
+                continue;
+            }
+            int close = matchingParen(tokens, i + 1);
+            if (close < 0) {
+                break;
+            }
+            has = true;
+            List<Token> inner = tokens.subList(i + 2, close);
+            for (int j = 0; j < inner.size(); j++) {
+                Token key = inner.get(j);
+                if (key.type() != TokenType.WORD && key.type() != TokenType.QUOTED_IDENTIFIER) {
+                    continue;
+                }
+                String name = (key.type() == TokenType.WORD
+                        ? key.text() : key.identifier()).toLowerCase(Locale.ROOT);
+                int valueIndex = j + 1;
+                if (valueIndex < inner.size() && isPunctuation(inner.get(valueIndex), "=")) {
+                    valueIndex++;
+                } else if (valueIndex < inner.size() && inner.get(valueIndex).type() == TokenType.OPERATOR
+                        && inner.get(valueIndex).text().equals("=")) {
+                    valueIndex++;
+                }
+                Token value = valueIndex < inner.size() ? inner.get(valueIndex) : null;
+                boolean falseValue = value != null
+                        && (value.matchesKeyword("FALSE") || value.matchesKeyword("OFF")
+                        || value.matchesKeyword("NO")
+                        || (value.type() == TokenType.NUMBER && value.text().equals("0")));
+                boolean noneValue = value != null && value.matchesKeyword("NONE");
+                switch (name) {
+                    case "connect" -> connectFalse |= falseValue;
+                    case "create_slot" -> createSlotFalse |= falseValue;
+                    case "slot_name" -> slotNameNone |= noneValue;
+                    case "refresh" -> refreshFalse |= falseValue;
+                    default -> {
+                    }
+                }
+                j = valueIndex;
+            }
+        }
+        return new Options(has, connectFalse, createSlotFalse, slotNameNone, refreshFalse);
+    }
+
+    private static boolean isEquals(Token token) {
+        return isPunctuation(token, "=") || (token.type() == TokenType.OPERATOR && token.text().equals("="));
+    }
+
     private static boolean isPunctuation(Token token, String punctuation) {
         return token.type() == TokenType.PUNCTUATION && punctuation.equals(token.text());
     }
@@ -364,7 +662,53 @@ public final class TransactionForbiddenClassifier {
         /**
          * {@code ALTER TYPE ... ADD VALUE}, forbidden before PostgreSQL 12.
          */
-        ALTER_TYPE_ADD_VALUE
+        ALTER_TYPE_ADD_VALUE,
+
+        /**
+         * {@code CLUSTER} without a table name.
+         */
+        CLUSTER,
+
+        /**
+         * {@code ALTER DATABASE ... SET TABLESPACE}.
+         */
+        ALTER_DATABASE_SET_TABLESPACE,
+
+        /**
+         * {@code CREATE SUBSCRIPTION} that creates a replication slot.
+         */
+        CREATE_SUBSCRIPTION,
+
+        /**
+         * {@code DROP SUBSCRIPTION} that is still associated with a slot.
+         */
+        DROP_SUBSCRIPTION,
+
+        /**
+         * {@code ALTER SUBSCRIPTION ... REFRESH PUBLICATION} or a publication
+         * change with refresh enabled.
+         */
+        ALTER_SUBSCRIPTION_REFRESH_PUBLICATION,
+
+        /**
+         * {@code DISCARD ALL}.
+         */
+        DISCARD_ALL,
+
+        /**
+         * {@code COMMIT PREPARED}.
+         */
+        COMMIT_PREPARED,
+
+        /**
+         * {@code ROLLBACK PREPARED}.
+         */
+        ROLLBACK_PREPARED,
+
+        /**
+         * A configured {@code CALL} to a procedure that commits internally.
+         */
+        CALL_COMMITTING_PROCEDURE
     }
 
     /**

@@ -1,10 +1,14 @@
 package io.github.eyupmiduck.changelogvalidator.linter.rules;
 
+import io.github.eyupmiduck.changelogvalidator.linter.Finding;
+import io.github.eyupmiduck.changelogvalidator.linter.Linter;
 import io.github.eyupmiduck.changelogvalidator.linter.ProjectAnalysisRule;
 import io.github.eyupmiduck.changelogvalidator.linter.ProjectRule;
 import io.github.eyupmiduck.changelogvalidator.linter.Rule;
 import io.github.eyupmiduck.changelogvalidator.linter.Severity;
 import io.github.eyupmiduck.changelogvalidator.linter.config.LinterConfig;
+import io.github.eyupmiduck.changelogvalidator.linter.model.ChangeSet;
+import io.github.eyupmiduck.changelogvalidator.linter.model.SqlSource;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Modifier;
@@ -167,5 +171,49 @@ class RulesTest {
 
         LinterConfig blank = config(Map.of("allowedRoutines", List.of(" ")));
         assertThrows(IllegalArgumentException.class, () -> Rules.all(blank));
+    }
+    /**
+     * The committingProcedures option is read from a classifier rule's
+     * configuration and applies to both the transaction and single-statement
+     * rules.
+     */
+    @Test
+    void configuresCommittingProceduresForClassifierRules() throws Exception {
+        LinterConfig config = new LinterConfig(null, Severity.ERROR, List.of(), List.of(), Map.of(
+                RunInTransactionRequiredRule.ID, new LinterConfig.RuleSettings(null,
+                        Map.of("committingProcedures", List.of("ddl_utils.ensure_*")))));
+        ChangeSet transactional = new ChangeSet("cs-1", "me", Path.of("/changelog.xml"), true, false,
+                "postgresql", null, null,
+                List.of(new SqlSource(SqlSource.Kind.INLINE_SQL, null,
+                        "CALL ddl_utils.ensure_schema('app');", true, null, true, null)),
+                true, List.of());
+        Linter linter = new Linter(Rules.all(config), List.of(), List.of(), config);
+
+        List<Finding> findings = linter.lint(List.of(transactional));
+        assertTrue(findings.stream().anyMatch(finding ->
+                        finding.ruleId().equals(RunInTransactionRequiredRule.ID)
+                                && finding.statement().equals("CALL committing procedure")),
+                findings.toString());
+
+        LinterConfig singleConfig = new LinterConfig(null, Severity.ERROR, List.of(), List.of(), Map.of(
+                SingleStatementRule.ID, new LinterConfig.RuleSettings(null,
+                        Map.of("committingProcedures", List.of("ddl_utils.ensure_*")))));
+        ChangeSet nonTransactional = new ChangeSet("cs-2", "me", Path.of("/changelog.xml"), false, false,
+                "postgresql", null, null,
+                List.of(new SqlSource(SqlSource.Kind.INLINE_SQL, null,
+                        "CALL ddl_utils.ensure_a(); CALL ddl_utils.ensure_b();", true, null, true, null)),
+                true, List.of());
+        List<Finding> singleFindings = new Linter(Rules.all(singleConfig), List.of(), List.of(), singleConfig)
+                .lint(List.of(nonTransactional));
+        assertTrue(singleFindings.stream().anyMatch(finding ->
+                        finding.ruleId().equals(SingleStatementRule.ID)), singleFindings.toString());
+    }
+
+    @Test
+    void rejectsMalformedCommittingProceduresOption() {
+        LinterConfig notAList = new LinterConfig(null, Severity.ERROR, List.of(), List.of(), Map.of(
+                RunInTransactionRequiredRule.ID, new LinterConfig.RuleSettings(null,
+                        Map.of("committingProcedures", "ddl_utils.ensure_*"))));
+        assertThrows(IllegalArgumentException.class, () -> Rules.all(notAList));
     }
 }
