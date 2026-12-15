@@ -38,6 +38,17 @@
         <jooq.version>3.21.10</jooq.version>
         <liquibase.version>5.0.4</liquibase.version>
         <jakarta-xml-bind.version>4.0.5</jakarta-xml-bind.version>
+        <japicmp.version>0.28.0</japicmp.version>
+        <!-- Published release the API compatibility gate compares against.
+             Bump this when a new release is published (after its tag), and keep
+             the dependency versions above in step with the consumer notes in
+             CONTRIBUTING.md. -->
+        <japicmp.baseline.version>1.15.2</japicmp.baseline.version>
+        <!-- Major releases may intentionally break the API; set this to false
+             (or pass -Djapicmp.breakOnIncompatible=false) only for a documented
+             major bump, after recording the break in CONTRIBUTING.md. Accepted
+             individual changes belong in the plugin's excludes list. -->
+        <japicmp.breakOnIncompatible>true</japicmp.breakOnIncompatible>
     </properties>
 
     <dependencyManagement>
@@ -241,6 +252,16 @@
                     <artifactId>jacoco-maven-plugin</artifactId>
                     <version>${jacoco.version}</version>
                 </plugin>
+                <plugin>
+                    <groupId>com.github.siom79.japicmp</groupId>
+                    <artifactId>japicmp-maven-plugin</artifactId>
+                    <version>${japicmp.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <version>3.11.0</version>
+                </plugin>
             </plugins>
         </pluginManagement>
 
@@ -357,6 +378,113 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- Resolve the published baseline jars before the API gate runs.
+                 Copying explicitly to a target file avoids Maven resolving the
+                 opposite side of the comparison to this project's reactor
+                 artifact when project.version still equals the baseline. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>resolve-api-baseline</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>${project.groupId}</groupId>
+                                    <artifactId>${project.artifactId}</artifactId>
+                                    <version>${japicmp.baseline.version}</version>
+                                    <type>jar</type>
+                                    <outputDirectory>${project.build.directory}/api-baseline</outputDirectory>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>${project.groupId}</groupId>
+                                    <artifactId>${project.artifactId}</artifactId>
+                                    <version>${japicmp.baseline.version}</version>
+                                    <type>jar</type>
+                                    <classifier>tests</classifier>
+                                    <outputDirectory>${project.build.directory}/api-baseline</outputDirectory>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- API compatibility gate for both published jars: the library
+                 and the shared test support (`tests` classifier). Consumers
+                 subclass the contracts and override protected hooks, so
+                 binary and source incompatibilities (at public or protected
+                 visibility) fail `verify` unless explicitly accepted in the
+                 documented excludes list or a major version bump. -->
+            <plugin>
+                <groupId>com.github.siom79.japicmp</groupId>
+                <artifactId>japicmp-maven-plugin</artifactId>
+                <configuration>
+                    <parameter>
+                        <onlyModified>true</onlyModified>
+                        <accessModifier>protected</accessModifier>
+                        <breakBuildOnModifications>false</breakBuildOnModifications>
+                        <breakBuildOnBinaryIncompatibleModifications>${japicmp.breakOnIncompatible}</breakBuildOnBinaryIncompatibleModifications>
+                        <breakBuildOnSourceIncompatibleModifications>${japicmp.breakOnIncompatible}</breakBuildOnSourceIncompatibleModifications>
+                        <breakBuildBasedOnSemanticVersioning>false</breakBuildBasedOnSemanticVersioning>
+                        <ignoreMissingClasses>true</ignoreMissingClasses>
+                        <skipHtmlReport>true</skipHtmlReport>
+                        <skipXmlReport>false</skipXmlReport>
+                        <skipMarkdownReport>true</skipMarkdownReport>
+                        <!-- Accepted incompatible changes, documented in
+                             CONTRIBUTING.md with a reason and removal plan.
+                             Patterns are japicmp class/method selectors, e.g.
+                             io.github.eyupmiduck.changelogvalidator.Foo#bar(). -->
+                        <excludes/>
+                    </parameter>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>api-compatibility-main</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>cmp</goal>
+                        </goals>
+                        <configuration>
+                            <oldVersion>
+                                <file>
+                                    <path>${project.build.directory}/api-baseline/${project.artifactId}-${japicmp.baseline.version}.jar</path>
+                                </file>
+                            </oldVersion>
+                            <newVersion>
+                                <file>
+                                    <path>${project.build.directory}/${project.build.finalName}.jar</path>
+                                </file>
+                            </newVersion>
+                            <outputDirectory>${project.build.directory}/japicmp/main</outputDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>api-compatibility-tests</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>cmp</goal>
+                        </goals>
+                        <configuration>
+                            <oldVersion>
+                                <file>
+                                    <path>${project.build.directory}/api-baseline/${project.artifactId}-${japicmp.baseline.version}-tests.jar</path>
+                                </file>
+                            </oldVersion>
+                            <newVersion>
+                                <file>
+                                    <path>${project.build.directory}/${project.build.finalName}-tests.jar</path>
+                                </file>
+                            </newVersion>
+                            <outputDirectory>${project.build.directory}/japicmp/tests</outputDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
@@ -403,4 +531,29 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Adds the GitHub Packages repository used to resolve the japicmp
+             baseline when it is not already in the local repository. It stays
+             active unless disabled with -Ddisable-github-packages, and setup-java
+             supplies read-only credentials in CI. The repository is scoped to
+             this project's build and is not inherited by consumers. -->
+        <profile>
+            <id>github-packages</id>
+            <activation>
+                <property>
+                    <name>!disable-github-packages</name>
+                </property>
+            </activation>
+            <repositories>
+                <repository>
+                    <id>github</id>
+                    <url>https://maven.pkg.github.com/eyupmiduck/liquibase_validation</url>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+            </repositories>
+        </profile>
+    </profiles>
 </project>

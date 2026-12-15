@@ -8,9 +8,12 @@ on:
     branches:
       - main
 
-# The workflow only reads the repository; the Codecov step is advisory.
+# The workflow only reads the repository; packages:read lets the API
+# compatibility gate resolve the published baseline artifact. The Codecov step
+# is advisory.
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -47,6 +50,9 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+          server-id: github
+          server-username-env-var: GITHUB_ACTOR
+          server-password-env-var: GITHUB_TOKEN
 
       - name: Build the plpgsql_check image once
         # The analyser test uses this image instead of running apt-get in the
@@ -74,6 +80,10 @@ jobs:
           EOF
 
       - name: Build and test
+        env:
+          # Read-only token for the GitHub Packages baseline artifact; the
+          # pom's github-packages profile supplies the repository URL.
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./mvnw --batch-mode --no-transfer-progress verify -Dpostgres.image=${{ matrix.postgres }}
 
       - name: Verify the coverage report exists

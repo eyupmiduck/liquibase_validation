@@ -24,8 +24,9 @@ Jackson and the SARIF schema validator).
 ```
 
 The build fails on any javac lint warning (`-Xlint:all -Werror`), enforces
-`requireMavenVersion`, `requireJavaVersion`, and dependency convergence, and
-checks JaCoCo line/branch coverage.
+`requireMavenVersion`, `requireJavaVersion`, and dependency convergence, checks
+JaCoCo line/branch coverage, and runs the API compatibility gate on the main
+and `tests` jars.
 
 ## Project layout
 
@@ -68,10 +69,49 @@ Artifacts are immutable once published to GitHub Packages. To release:
 1. Bump `<version>` in `pom.xml` (no `-SNAPSHOT` suffix).
 2. Merge to `main`.
 3. Push a matching tag: `git tag v1.1.0 && git push origin v1.1.0`.
+4. After the release is published, bump `<japicmp.baseline.version>` in
+   `pom.xml` to the released version so the next change is compared against it.
 
-The `Publish` workflow fails if the tag is not `v` + the POM version. Do not
-bump the version in an unrelated change; consumers pin exact versions and are
-updated explicitly.
+The `Publish` workflow fails if the tag is not on `main`, if the release build
+is not green, or if the tag is not `v` + the POM version. Do not bump the
+version in an unrelated change; consumers pin exact versions and are updated
+explicitly.
+
+### API compatibility gate
+
+`verify` runs `japicmp-maven-plugin` against the published
+`${japicmp.baseline.version}` main jar and `tests` classifier jar. Public and
+protected binary or source incompatibilities fail the build (reports are under
+`target/japicmp/`). The gate resolves the baseline artifact from its
+`japicmp.baseline.version` property; locally it can come from `~/.m2`, and CI
+configures the GitHub Packages repository with read-only credentials (follow
+the repository/credentials section in the README if the baseline is not yet in
+your local repository). The `github-packages` profile supplies the repository
+unless disabled with `-Ddisable-github-packages`; update the baseline property
+after each release.
+
+A breaking change belongs in a new major version: set
+`-Djapicmp.breakOnIncompatible=false` (or change the property in `pom.xml` for
+the major release) and document the break. Prefer deprecating a hook for one
+minor release before removing it. An individual accepted incompatibility can
+be added to the japicmp `<excludes>` list in `pom.xml` with a comment naming
+the reason and the removal/next-major plan.
+
+### Published test-jar dependency versions
+
+The `tests` classifier is compiled against these versions, and test-scope
+dependencies are not transitive, so consumers must declare compatible versions
+in their own test scope (and keep them in step with the consumer POM):
+
+| Dependency | Version |
+|------------|---------|
+| JDK (release) | 25 |
+| JUnit (BOM) | 6.1.3 |
+| Testcontainers (BOM, `testcontainers-postgresql`) | 2.0.5 |
+| jOOQ | 3.21.10 |
+| Liquibase (`liquibase-core`) | 5.0.4 |
+| PostgreSQL JDBC driver | 42.7.15 |
+| SnakeYAML (main runtime dependency) | 2.7 |
 
 ## Branches and commits
 
