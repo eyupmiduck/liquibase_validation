@@ -1,54 +1,17 @@
 package io.github.eyupmiduck.changelogvalidator;
 
-import com.sun.source.tree.BinaryTree;
-import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.CompilationUnitTree;
-import com.sun.source.tree.ConditionalExpressionTree;
-import com.sun.source.tree.ExpressionTree;
-import com.sun.source.tree.IdentifierTree;
-import com.sun.source.tree.LambdaExpressionTree;
-import com.sun.source.tree.LiteralTree;
-import com.sun.source.tree.MethodInvocationTree;
-import com.sun.source.tree.MethodTree;
-import com.sun.source.tree.ParenthesizedTree;
-import com.sun.source.tree.ReturnTree;
-import com.sun.source.tree.Tree;
-import com.sun.source.tree.TypeCastTree;
-import com.sun.source.tree.VariableTree;
-import com.sun.source.util.JavacTask;
-import com.sun.source.util.SourcePositions;
-import com.sun.source.util.TreePathScanner;
-import com.sun.source.util.TreeScanner;
-import com.sun.source.util.Trees;
+import com.sun.source.tree.*;
+import com.sun.source.util.*;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.TokenType;
 
-import javax.tools.Diagnostic;
-import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.StandardJavaFileManager;
-import javax.tools.ToolProvider;
+import javax.tools.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -298,6 +261,24 @@ public final class JooqSqlUsageCheck {
             this.violations = violations;
         }
 
+        private static boolean isIdentifier(Token token) {
+            return token.type() == TokenType.WORD || token.type() == TokenType.QUOTED_IDENTIFIER;
+        }
+
+        private static String methodName(ExpressionTree select) {
+            if (select instanceof IdentifierTree identifier) {
+                return identifier.getName().toString();
+            }
+            if (select instanceof com.sun.source.tree.MemberSelectTree member) {
+                return member.getIdentifier().toString();
+            }
+            return null;
+        }
+
+        private static String compact(String sql) {
+            return WHITESPACE.matcher(sql).replaceAll(" ").trim();
+        }
+
         @Override
         public Void visitClass(ClassTree node, Void ignored) {
             scopes.push(new HashMap<>());
@@ -409,10 +390,6 @@ public final class JooqSqlUsageCheck {
             return null;
         }
 
-        private static boolean isIdentifier(Token token) {
-            return token.type() == TokenType.WORD || token.type() == TokenType.QUOTED_IDENTIFIER;
-        }
-
         private int line(ExpressionTree expression) {
             long position = positions.getStartPosition(unit, expression);
             if (position < 0) {
@@ -490,20 +467,6 @@ public final class JooqSqlUsageCheck {
             } finally {
                 resolvingMethods.remove(method);
             }
-        }
-
-        private static String methodName(ExpressionTree select) {
-            if (select instanceof IdentifierTree identifier) {
-                return identifier.getName().toString();
-            }
-            if (select instanceof com.sun.source.tree.MemberSelectTree member) {
-                return member.getIdentifier().toString();
-            }
-            return null;
-        }
-
-        private static String compact(String sql) {
-            return WHITESPACE.matcher(sql).replaceAll(" ").trim();
         }
     }
 
@@ -634,9 +597,9 @@ public final class JooqSqlUsageCheck {
     /**
      * The result of inspecting a source tree.
      *
-     * @param unexpected      the violations not covered by the allow-list
-     * @param staleAllowList  the allow-list entries that matched no violation
-     * @param scannedFiles    the number of Java files inspected
+     * @param unexpected     the violations not covered by the allow-list
+     * @param staleAllowList the allow-list entries that matched no violation
+     * @param scannedFiles   the number of Java files inspected
      */
     public record Report(List<Violation> unexpected, List<AllowedRawSql> staleAllowList,
                          int scannedFiles) {
