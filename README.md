@@ -41,6 +41,13 @@ analyse PL/pgSQL routines with the `plpgsql_check` extension.
   routine bodies and signatures in the catalog. An explicit allow-list accepts a
   known upward reference, and a schema with no routine, relation or type fails
   the non-vacuity check.
+- `io.github.eyupmiduck.changelogvalidator.JooqSqlUsageCheck` — parses Java
+  test sources with the JDK compiler and reports hand-written SQL passed to
+  raw-SQL execution APIs when its executable SQL references configured generated
+  schemas or object names. DDL, session settings, locks, privileges, catalog
+  administration, `EXPLAIN`, comments/literals and migration templates are
+  allowed; an explicit allow-list accepts justified exceptions and stale entries
+  fail.
 - `io.github.eyupmiduck.changelogvalidator.linter` — a changelog linter: a
   hand-written PostgreSQL tokenizer, Liquibase-compatible statement splitting, a
   changeset model, a rule engine with tty/JSON/SARIF reporters, and rules that
@@ -863,7 +870,7 @@ parity), the previous-release `UpgradeTestBase`, and abstract contract classes (
 `RoutineFileContract`, `TrackingTablesContract`, `PlpgsqlCheckContract`,
 `RollbackSignatureContract`, `CommentContract`, `AuditColumnsContract`,
 `RoutineSignatureContract`, `RoutineDocumentationContract`, `PrivilegeContract`,
-`RoutineSecurityContract`, `SchemaLayeringContract`,
+`RoutineSecurityContract`, `SchemaLayeringContract`, `JooqSqlUsageContract`,
 `ChangelogRoundTripContract`, `ChangelogReapplyContract`, `UpgradeContract`)
 that a project subclasses to inherit the tests themselves, so a project that
 builds a Liquibase changelog and PostgreSQL routines can share one implementation
@@ -977,6 +984,30 @@ a routine whose pinned `search_path` names a higher schema. Extension-owned
 routines are excluded. The contract is non-vacuous: every configured schema must
 contain at least one routine, relation or type, so a misspelled schema cannot
 pass.
+
+### jOOQ SQL usage
+
+`JooqSqlUsageContract` checks that Java test sources do not execute
+hand-written SQL against generated database objects where jOOQ's generated
+tables, views and routines can be used. It delegates to `JooqSqlUsageCheck`,
+which parses every `.java` file under the source root with the JDK compiler,
+finds calls to raw-SQL execution methods (the jOOQ plain-SQL `fetch`/`execute`/
+`query`/`resultQuery` overloads and JDBC execution/preparation methods by
+default), and resolves string concatenations, local variables, class fields,
+lambdas and same-file helper returns into the SQL text.
+
+A raw-SQL call is reported when its first statement is not an allowed
+administrative form and its executable SQL tokens reference one of
+`generatedSchemas()` (by default the profile's managed schemas) or one of the
+optional `generatedObjectNames()`. DDL, session settings, locks, privileges,
+catalog administration, `EXPLAIN`, SQL templates passed to generated routines,
+and schema/object names inside SQL comments or string literals are accepted.
+Override `sourceRoot()` when tests are not under `src/test/java`, add
+project-specific helper method names to `additionalRawSqlMethods()` (for
+example `executeAsOwner`), and add expected exceptions to `allowedRawSql()`.
+An exception matches by relative file and a non-blank SQL substring plus a
+reason; an entry that matches no violation is stale and fails. The contract is
+non-vacuous: a source root with no Java files fails.
 
 ### Catalog comments
 

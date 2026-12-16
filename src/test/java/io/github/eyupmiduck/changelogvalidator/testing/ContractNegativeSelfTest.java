@@ -1,5 +1,6 @@
 package io.github.eyupmiduck.changelogvalidator.testing;
 
+import io.github.eyupmiduck.changelogvalidator.JooqSqlUsageCheck;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.engine.JupiterTestEngine;
 import org.junit.platform.engine.TestExecutionResult;
@@ -7,6 +8,7 @@ import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.testkit.engine.EngineExecutionResults;
 import org.junit.platform.testkit.engine.EngineTestKit;
 
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.Collection;
@@ -162,6 +164,23 @@ class ContractNegativeSelfTest {
     @Test
     void schemaLayeringContractFailsOnAnUpwardReference() {
         assertFails(BadSchemaLayeringContract.class, "lower schemas reference higher schemas");
+    }
+
+    /**
+     * Raw SQL against a generated schema fails the jOOQ usage contract.
+     */
+    @Test
+    void jooqUsageContractFailsOnRawSqlAgainstAGeneratedSchema() {
+        assertFails(BadJooqSqlUsageContract.class, "raw SQL targets generated objects");
+    }
+
+    /**
+     * An allow-list entry that matches no raw-SQL violation fails the jOOQ usage
+     * contract as stale.
+     */
+    @Test
+    void jooqUsageContractFailsOnAStaleAllowListEntry() {
+        assertFails(BadJooqStaleAllowListContract.class, "matched no raw-SQL violation");
     }
 
     /**
@@ -464,6 +483,31 @@ class ContractNegativeSelfTest {
         protected ProjectProfile projectProfile() {
             return profile("testing/contracts/bad-routine-files",
                     "testing/contracts/bad-routine-files");
+        }
+    }
+
+    static class BadJooqSqlUsageContract extends JooqSqlUsageContract {
+
+        @Override
+        protected Path sourceRoot() {
+            return Path.of("src", "test", "resources", "testing", "jooq-usage-bad");
+        }
+    }
+
+    static class BadJooqStaleAllowListContract extends JooqSqlUsageContract {
+
+        @Override
+        protected Path sourceRoot() {
+            return Path.of("src", "test", "resources", "testing", "jooq-usage-bad");
+        }
+
+        @Override
+        protected Collection<JooqSqlUsageCheck.AllowedRawSql> allowedRawSql() {
+            return List.of(
+                    new JooqSqlUsageCheck.AllowedRawSql(
+                            Path.of("BadFixture.java"), "public.migration_run", "matches"),
+                    new JooqSqlUsageCheck.AllowedRawSql(
+                            Path.of("BadFixture.java"), "never matches", "stale"));
         }
     }
 }

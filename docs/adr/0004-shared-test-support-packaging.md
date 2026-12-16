@@ -403,6 +403,22 @@ The contracts and linter features added after the 1.21.0 round-trip work:
 `ProjectProfile` remains the single value the contracts read. The README is the
 authoritative consumption guide for the current contract list and hooks.
 
+## Update: jOOQ SQL usage check
+
+Add `JooqSqlUsageCheck` and `JooqSqlUsageContract` so both consumers can
+mechanically enforce the jOOQ policy recorded in their `AGENTS.md` and
+`CONTRIBUTING.md`. The check scans Java test sources with the JDK compiler
+parser (no parser dependency), extracts the SQL passed to raw jOOQ/JDBC
+execution methods (including concatenations, local variables, fields and
+same-file helper returns), and reports SQL whose executable tokens reference a
+configured generated schema or generated object name. DDL, session settings,
+locks, privileges, catalog administration, `EXPLAIN`, comments/literals and
+migration templates are accepted; explicit `AllowedRawSql` entries accept
+justified exceptions and stale entries fail. The contract defaults the schemas
+to `ProjectProfile.managedSchemas()` and exposes hooks for the source root,
+extra raw-execution helper methods, generated object names and the allow-list.
+Consumers adopt it after the library release that ships the new contract.
+
 ## Revisit triggers
 
 - A third consumer appears that does not use Testcontainers or jOOQ, making the
