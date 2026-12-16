@@ -9,6 +9,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-java@v6.3.0'
         - 'codecov/codecov-action@v7.1.1'
+        - 'docker/login-action@v4.8.0'
     '.github/workflows/codeql.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-java@v6.3.0'
@@ -29,6 +30,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7.0.2'
+        - 'docker/login-action@v4.8.0'
     '.github/workflows/secret-scan.yml': []
 dependencies:
     'actions/checkout@v7.0.1':
@@ -63,6 +65,11 @@ dependencies:
         repo_id: 200299178
         uses:
             - 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
+    'docker/login-action@v4.8.0':
+        ref: 'v4.8.0'
+        commit: 'sha1-8aa5831fb8d48d8f76594c7ddde61ae58019f550'
+        owner_id: 5429470
+        repo_id: 287743349
     'github/codeql-action@v4.39.5':
         ref: 'v4.39.5'
         commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'

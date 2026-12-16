@@ -102,6 +102,31 @@ jobs:
             exit 1
           fi
 
+      # Secrets are not allowed in step `if` expressions, so gate the login via
+      # a step output. Both secrets are optional; when neither is set the job
+      # falls back to anonymous pulls, and setting only one is an error.
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] && [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must be set together"
+            exit 1
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.dockerhub.outputs.configured == 'true'
+        uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Verify the release and generate the SBOM
         env:
           # Read-only token for the GitHub Packages baseline artifact; the pom's
