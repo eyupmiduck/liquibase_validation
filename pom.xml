@@ -63,6 +63,11 @@
              an explicit -Djacoco.skip=true disables them independently. -->
         <skipTests>false</skipTests>
         <jacoco.skip>${skipTests}</jacoco.skip>
+        <!-- Test classes run in this many reused Surefire JVM forks. Each fork
+             starts its own PostgreSQL container and template database and runs
+             its classes sequentially; separate forks isolate cluster-wide test
+             effects while sharing the one template per fork. -->
+        <test.forkCount>4</test.forkCount>
     </properties>
 
     <dependencyManagement>
@@ -333,6 +338,14 @@
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <forkCount>${test.forkCount}</forkCount>
+                    <reuseForks>true</reuseForks>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>
