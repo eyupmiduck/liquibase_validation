@@ -32,7 +32,7 @@
         <jacoco.version>0.8.16</jacoco.version>
         <snakeyaml.version>2.7</snakeyaml.version>
         <json-schema-validator.version>3.0.9</json-schema-validator.version>
-        <jackson.version>3.3.0</jackson.version>
+        <jackson.version>3.3.1</jackson.version>
         <testcontainers.version>2.0.5</testcontainers.version>
         <slf4j.version>2.0.20</slf4j.version>
         <postgresql.version>42.7.15</postgresql.version>
@@ -40,8 +40,8 @@
              the PostgreSQL test base uses jOOQ and liquibase-core, and the
              postgresql Testcontainers module. Test scope only. -->
         <jooq.version>3.21.10</jooq.version>
-        <liquibase.version>5.0.4</liquibase.version>
-        <jakarta-xml-bind.version>4.0.5</jakarta-xml-bind.version>
+        <liquibase.version>5.0.5</liquibase.version>
+        <jakarta-xml-bind.version>4.0.6</jakarta-xml-bind.version>
         <japicmp.version>0.28.0</japicmp.version>
         <!-- Published release the API compatibility gate compares against.
              Bump this when a new release is published (after its tag), and keep
