@@ -47,7 +47,7 @@
              Bump this when a new release is published (after its tag), and keep
              the dependency versions above in step with the consumer notes in
              CONTRIBUTING.md. -->
-        <japicmp.baseline.version>1.17.0</japicmp.baseline.version>
+        <japicmp.baseline.version>1.17.1</japicmp.baseline.version>
         <!-- Major releases may intentionally break the API; set this to false
              (or pass -Djapicmp.breakOnIncompatible=false) only for a documented
              major bump, after recording the break in CONTRIBUTING.md. Accepted
