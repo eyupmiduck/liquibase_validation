@@ -244,11 +244,6 @@ class ContractNegativeSelfTest {
     static class BadExtensionContract extends ExtensionContract {
 
         @Override
-        protected ProjectProfile projectProfile() {
-            return ProjectProfile.DEFAULT;
-        }
-
-        @Override
         protected List<String> extensions() {
             return List.of("definitely_missing_extension");
         }

@@ -622,46 +622,10 @@ public final class Linter {
         FORWARD, ROLLBACK, BOTH, AMBIGUOUS
     }
 
-    private static final class UnitRange {
-        private final Path file;
-        private final int startLine;
-        private final int endLine;
-
-        private UnitRange(Path file, int startLine, int endLine) {
-            this.file = file;
-            this.startLine = startLine;
-            this.endLine = endLine;
-        }
-
-        private Path file() {
-            return file;
-        }
-
-        private int startLine() {
-            return startLine;
-        }
-
-        private int endLine() {
-            return endLine;
-        }
+    private record UnitRange(Path file, int startLine, int endLine) {
     }
 
-    private static final class ContextInfo {
-        private final List<UnitRange> forwardRanges;
-        private final List<UnitRange> rollbackRanges;
-
-        private ContextInfo(List<UnitRange> forwardRanges, List<UnitRange> rollbackRanges) {
-            this.forwardRanges = forwardRanges;
-            this.rollbackRanges = rollbackRanges;
-        }
-
-        private List<UnitRange> forwardRanges() {
-            return forwardRanges;
-        }
-
-        private List<UnitRange> rollbackRanges() {
-            return rollbackRanges;
-        }
+    private record ContextInfo(List<UnitRange> forwardRanges, List<UnitRange> rollbackRanges) {
     }
 
     private static final class Suppression {

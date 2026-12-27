@@ -49,7 +49,7 @@ class LinterTest {
         List<Finding> findings = linter.lint(List.of(inlineChangeSet("SELECT bad")));
 
         assertEquals(1, findings.size());
-        Finding finding = findings.get(0);
+        Finding finding = findings.getFirst();
         assertEquals(RULE_ID, finding.ruleId());
         assertEquals(Severity.WARNING, finding.severity());
         assertEquals("cs-1", finding.changeSetId());
@@ -74,8 +74,8 @@ class LinterTest {
         List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(List.of(changeSet));
 
         assertEquals(1, findings.size());
-        assertEquals(7, findings.get(0).line());
-        assertEquals(8, findings.get(0).column());
+        assertEquals(7, findings.getFirst().line());
+        assertEquals(8, findings.getFirst().column());
     }
 
     /**
@@ -155,8 +155,8 @@ class LinterTest {
         List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(project);
 
         assertEquals(1, findings.size());
-        assertEquals(changelog, findings.get(0).file());
-        assertEquals(3, findings.get(0).line());
+        assertEquals(changelog, findings.getFirst().file());
+        assertEquals(3, findings.getFirst().line());
     }
 
     /**
@@ -175,8 +175,8 @@ class LinterTest {
         List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(List.of(changeSet));
 
         assertEquals(1, findings.size());
-        assertEquals(3, findings.get(0).line());
-        assertEquals(7, findings.get(0).column());
+        assertEquals(3, findings.getFirst().line());
+        assertEquals(7, findings.getFirst().column());
     }
 
     /**
@@ -248,8 +248,8 @@ class LinterTest {
         List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(List.of(changeSet));
 
         assertEquals(1, findings.size(), findings.toString());
-        assertEquals(3, findings.get(0).line());
-        assertEquals(8, findings.get(0).column());
+        assertEquals(3, findings.getFirst().line());
+        assertEquals(8, findings.getFirst().column());
     }
 
     /**
@@ -309,7 +309,7 @@ class LinterTest {
         List<Finding> findings = Linter.withRules(List.of(new ForbiddenWordRule())).lint(List.of(changeSet));
 
         assertEquals(1, findings.size());
-        assertEquals(sqlFile, findings.get(0).file());
+        assertEquals(sqlFile, findings.getFirst().file());
     }
 
     /**
@@ -334,7 +334,7 @@ class LinterTest {
 
         List<Finding> findings = linter.lint(List.of(inlineChangeSet("SELECT bad")));
 
-        assertEquals(Severity.ERROR, findings.get(0).severity());
+        assertEquals(Severity.ERROR, findings.getFirst().severity());
     }
 
     /**
@@ -510,7 +510,7 @@ class LinterTest {
      */
     @Test
     void indexOfIgnoreCaseKeepsTheOriginalOffsets() {
-        assertEquals(3, Linter.indexOfIgnoreCase("\u0130\u0130xreason=", "reason="));
+        assertEquals(3, Linter.indexOfIgnoreCase("İİxreason=", "reason="));
         assertEquals(-1, Linter.indexOfIgnoreCase("no marker", "reason="));
     }
 

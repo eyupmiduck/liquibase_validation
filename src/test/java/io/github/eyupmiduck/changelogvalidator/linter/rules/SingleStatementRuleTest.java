@@ -31,7 +31,7 @@ class SingleStatementRuleTest {
                 "CREATE INDEX CONCURRENTLY a ON t (c); CREATE INDEX CONCURRENTLY b ON t (c);"));
 
         assertEquals(1, violations.size());
-        Rule.Violation violation = violations.get(0);
+        Rule.Violation violation = violations.getFirst();
         assertTrue(violation.message().contains("must be the only statement"));
         assertTrue(violation.message().contains("found 2 statements"));
         assertEquals(1, violation.line());
@@ -51,7 +51,7 @@ class SingleStatementRuleTest {
         List<Rule.Violation> violations = new SingleStatementRule().check(context);
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("found 2 statements"));
+        assertTrue(violations.getFirst().message().contains("found 2 statements"));
     }
 
     /**
@@ -122,7 +122,7 @@ class SingleStatementRuleTest {
                 "DROP INDEX CONCURRENTLY a; DROP INDEX CONCURRENTLY b;"));
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("DROP INDEX CONCURRENTLY"));
+        assertTrue(violations.getFirst().message().contains("DROP INDEX CONCURRENTLY"));
     }
 
     /**
@@ -152,7 +152,7 @@ class SingleStatementRuleTest {
         List<Finding> findings = Linter.withRules(List.of(new SingleStatementRule())).lint(List.of(changeSet));
 
         assertEquals(1, findings.size());
-        assertEquals(SingleStatementRule.ID, findings.get(0).ruleId());
-        assertEquals(Severity.ERROR, findings.get(0).severity());
+        assertEquals(SingleStatementRule.ID, findings.getFirst().ruleId());
+        assertEquals(Severity.ERROR, findings.getFirst().severity());
     }
 }

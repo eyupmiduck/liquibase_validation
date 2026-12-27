@@ -44,7 +44,7 @@ public final class HarnessCoverageGate {
      *             ratio, minimum branch ratio
      * @throws IOException if the execution data or class files cannot be read
      */
-    public static void main(String[] args) throws IOException {
+    static void main(String[] args) throws IOException {
         if (args.length != 4) {
             throw new IllegalArgumentException(
                     "expected: <jacoco.exec> <harness classes dir> <min line> <min branch>");

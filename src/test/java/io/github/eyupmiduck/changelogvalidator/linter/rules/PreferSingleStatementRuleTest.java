@@ -40,7 +40,7 @@ class PreferSingleStatementRuleTest {
                 .check(RuleTestSupport.context(false, "CREATE INDEX idx ON t (c); DROP INDEX idx;"));
 
         assertEquals(1, violations.size());
-        Rule.Violation violation = violations.get(0);
+        Rule.Violation violation = violations.getFirst();
         assertTrue(violation.message().contains("2 statements"));
         assertTrue(violation.message().contains("runInTransaction=\"false\""));
         assertEquals(FILE, violation.file());
@@ -79,7 +79,7 @@ class PreferSingleStatementRuleTest {
                 .check(RuleTestSupport.context(false, null, "DROP INDEX idx; DROP INDEX idx2;"));
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("2 statements"));
+        assertTrue(violations.getFirst().message().contains("2 statements"));
     }
 
     /**
@@ -98,7 +98,7 @@ class PreferSingleStatementRuleTest {
         List<Rule.Violation> violations = new PreferSingleStatementRule().check(context);
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("2 statements"));
+        assertTrue(violations.getFirst().message().contains("2 statements"));
     }
 
     /**
@@ -132,7 +132,7 @@ class PreferSingleStatementRuleTest {
                 .lint(List.of(changeSet("CREATE INDEX idx ON t (c); DROP INDEX idx;")));
 
         assertEquals(1, findings.size());
-        assertEquals(PreferSingleStatementRule.ID, findings.get(0).ruleId());
-        assertEquals(Severity.WARNING, findings.get(0).severity());
+        assertEquals(PreferSingleStatementRule.ID, findings.getFirst().ruleId());
+        assertEquals(Severity.WARNING, findings.getFirst().severity());
     }
 }

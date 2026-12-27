@@ -33,7 +33,7 @@ class ProjectAnalysisRuleTest {
         List<Finding> findings = linter.lint(List.of(changeSet()));
 
         assertEquals(2, findings.size());
-        Finding statement = findings.get(0);
+        Finding statement = findings.getFirst();
         assertEquals(ID, statement.ruleId());
         assertEquals(Severity.WARNING, statement.severity());
         assertEquals("001-create", statement.changeSetId());
@@ -116,45 +116,39 @@ class ProjectAnalysisRuleTest {
                         LinterConfig.defaults()));
     }
 
-    private static final class ProbeAnalysisRule implements ProjectAnalysisRule {
-
-        private final boolean enabled;
-
-        private ProbeAnalysisRule(boolean enabled) {
-            this.enabled = enabled;
-        }
+    private record ProbeAnalysisRule(boolean enabled) implements ProjectAnalysisRule {
 
         @Override
-        public String id() {
-            return ID;
-        }
+            public String id() {
+                return ID;
+            }
 
-        @Override
-        public Severity defaultSeverity() {
-            return Severity.WARNING;
-        }
+            @Override
+            public Severity defaultSeverity() {
+                return Severity.WARNING;
+            }
 
-        @Override
-        public boolean enabledByDefault() {
-            return enabled;
-        }
+            @Override
+            public boolean enabledByDefault() {
+                return enabled;
+            }
 
-        @Override
-        public String description() {
-            return "test project analysis rule";
-        }
+            @Override
+            public String description() {
+                return "test project analysis rule";
+            }
 
-        @Override
-        public String help() {
-            return "analysis help";
-        }
+            @Override
+            public String help() {
+                return "analysis help";
+            }
 
-        @Override
-        public List<Violation> check(ProjectContext context) {
-            ChangeSet changeSet = context.changesets().getFirst().changeSet();
-            return List.of(
-                    new Violation(changeSet, Path.of("/db/sql.sql"), 7, 3, "stmt", "statement", "help"),
-                    new Violation(Path.of("/db/routine.sql"), "file message", "file help"));
+            @Override
+            public List<Violation> check(ProjectContext context) {
+                ChangeSet changeSet = context.changesets().getFirst().changeSet();
+                return List.of(
+                        new Violation(changeSet, Path.of("/db/sql.sql"), 7, 3, "stmt", "statement", "help"),
+                        new Violation(Path.of("/db/routine.sql"), "file message", "file help"));
+            }
         }
-    }
 }

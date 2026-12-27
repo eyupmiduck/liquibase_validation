@@ -249,7 +249,7 @@ public final class ChangelogLayoutCheck {
             return;
         }
         if (objectKind.equals("trigger")) {
-            if (!declaration.nameMatches(expectedName)) {
+            if (declaration.nameMatches(expectedName)) {
                 violations.add(violation(root, changeSet, file, declaration.line(),
                         "file declares trigger " + declaration.name()
                                 + " but the path expects " + expectedName));
@@ -268,7 +268,7 @@ public final class ChangelogLayoutCheck {
                         "routine is not schema-qualified; expected "
                                 + expectedSchema + "." + expectedName));
             } else if (!declaration.schemaMatches(expectedSchema)
-                    || !declaration.nameMatches(expectedName)) {
+                    || declaration.nameMatches(expectedName)) {
                 violations.add(violation(root, changeSet, file, declaration.line(),
                         "file declares " + declaration.schema() + "." + declaration.name()
                                 + " but the path expects " + expectedSchema + "." + expectedName));
@@ -450,7 +450,7 @@ public final class ChangelogLayoutCheck {
         }
 
         boolean nameMatches(String expected) {
-            return identifierMatches(name, nameQuoted, expected);
+            return !identifierMatches(name, nameQuoted, expected);
         }
 
         boolean tableSchemaMatches(String expected) {

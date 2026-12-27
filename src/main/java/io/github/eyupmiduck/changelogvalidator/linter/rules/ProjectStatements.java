@@ -31,7 +31,7 @@ final class ProjectStatements {
         List<Statement> statements = new ArrayList<>();
         int order = 0;
         for (ProjectAnalysisRule.AnalyzedChangeSet analyzed : context.changesets()) {
-            if (!RuleSupport.appliesToPostgres(analyzed.changeSet())) {
+            if (RuleSupport.appliesToPostgres(analyzed.changeSet())) {
                 continue;
             }
             for (SqlUnit unit : RuleSupport.applicableToPostgres(analyzed.context().forward())) {

@@ -85,7 +85,7 @@ public final class PreferSingleStatementRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
-        if (context.changeSet().runInTransaction() || !RuleSupport.appliesToPostgres(context.changeSet())) {
+        if (context.changeSet().runInTransaction() || RuleSupport.appliesToPostgres(context.changeSet())) {
             return List.of();
         }
         List<Violation> violations = new ArrayList<>();
@@ -110,7 +110,7 @@ public final class PreferSingleStatementRule implements Rule {
             }
         }
         SqlUnit firstUnit = RuleSupport.firstUnit(applicable);
-        SqlStatement first = firstUnit.commands().get(0);
+        SqlStatement first = firstUnit.commands().getFirst();
         Token token = RuleSupport.firstToken(firstUnit, first);
         violations.add(new Violation(
                 "runInTransaction=\"false\" " + direction + " SQL has " + statementCount

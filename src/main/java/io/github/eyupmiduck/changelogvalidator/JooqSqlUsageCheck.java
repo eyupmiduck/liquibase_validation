@@ -406,32 +406,35 @@ public final class JooqSqlUsageCheck {
                 return "?";
             }
             try {
-                if (expression instanceof LiteralTree literal) {
-                    if (literal.getKind() == Tree.Kind.STRING_LITERAL
-                            && literal.getValue() instanceof String text) {
-                        return text;
+                switch (expression) {
+                    case LiteralTree literal -> {
+                        if (literal.getKind() == Tree.Kind.STRING_LITERAL
+                                && literal.getValue() instanceof String text) {
+                            return text;
+                        }
+                        return "?";
                     }
-                    return "?";
-                }
-                if (expression instanceof BinaryTree binary
-                        && binary.getKind() == Tree.Kind.PLUS) {
-                    return resolve(binary.getLeftOperand()) + resolve(binary.getRightOperand());
-                }
-                if (expression instanceof ParenthesizedTree parenthesized) {
-                    return resolve(parenthesized.getExpression());
-                }
-                if (expression instanceof TypeCastTree cast) {
-                    return resolve(cast.getExpression());
-                }
-                if (expression instanceof ConditionalExpressionTree conditional) {
-                    return resolve(conditional.getTrueExpression()) + " "
-                            + resolve(conditional.getFalseExpression());
-                }
-                if (expression instanceof IdentifierTree identifier) {
-                    return resolveVariable(identifier.getName().toString());
-                }
-                if (expression instanceof MethodInvocationTree invocation) {
-                    return resolveMethod(invocation);
+                    case BinaryTree binary when binary.getKind() == Tree.Kind.PLUS -> {
+                        return resolve(binary.getLeftOperand()) + resolve(binary.getRightOperand());
+                    }
+                    case ParenthesizedTree parenthesized -> {
+                        return resolve(parenthesized.getExpression());
+                    }
+                    case TypeCastTree cast -> {
+                        return resolve(cast.getExpression());
+                    }
+                    case ConditionalExpressionTree conditional -> {
+                        return resolve(conditional.getTrueExpression()) + " "
+                                + resolve(conditional.getFalseExpression());
+                    }
+                    case IdentifierTree identifier -> {
+                        return resolveVariable(identifier.getName().toString());
+                    }
+                    case MethodInvocationTree invocation -> {
+                        return resolveMethod(invocation);
+                    }
+                    default -> {
+                    }
                 }
                 return "?";
             } finally {

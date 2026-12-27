@@ -42,7 +42,7 @@ class RequireConcurrentIndexDeletionRuleTest {
                 .check(RuleTestSupport.context("DROP INDEX idx;"));
 
         assertEquals(1, violations.size());
-        Rule.Violation violation = violations.get(0);
+        Rule.Violation violation = violations.getFirst();
         assertEquals("DROP INDEX", violation.statement());
         assertEquals(FILE, violation.file());
         assertEquals(1, violation.line());
@@ -104,7 +104,7 @@ class RequireConcurrentIndexDeletionRuleTest {
                 .lint(List.of(changeSet("DROP INDEX idx;")));
 
         assertEquals(1, findings.size());
-        assertEquals(RequireConcurrentIndexDeletionRule.ID, findings.get(0).ruleId());
-        assertEquals(Severity.WARNING, findings.get(0).severity());
+        assertEquals(RequireConcurrentIndexDeletionRule.ID, findings.getFirst().ruleId());
+        assertEquals(Severity.WARNING, findings.getFirst().severity());
     }
 }

@@ -3,6 +3,7 @@ package io.github.eyupmiduck.changelogvalidator.testing;
 import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
+import liquibase.changelog.ChangeSet;
 import liquibase.database.Database;
 import liquibase.database.DatabaseFactory;
 import liquibase.database.jvm.JdbcConnection;
@@ -143,7 +144,7 @@ public final class LiquibaseUpgrade {
             throws LiquibaseException {
         Liquibase liquibase = new Liquibase(masterResource, accessor, database);
         List<String> unrun = liquibase.listUnrunChangeSets(new Contexts(), new LabelExpression()).stream()
-                .map(changeSet -> changeSet.getId())
+                .map(ChangeSet::getId)
                 .toList();
         liquibase.update(new Contexts());
         return unrun;

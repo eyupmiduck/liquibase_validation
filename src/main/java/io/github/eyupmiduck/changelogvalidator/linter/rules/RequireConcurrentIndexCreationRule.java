@@ -62,7 +62,7 @@ public final class RequireConcurrentIndexCreationRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
-        if (!RuleSupport.appliesToPostgres(context.changeSet())) {
+        if (RuleSupport.appliesToPostgres(context.changeSet())) {
             return List.of();
         }
         // Each direction is checked against its own CREATE TABLE statements: the

@@ -68,7 +68,7 @@ public final class LinterCli {
      *
      * @param args the command-line arguments
      */
-    public static void main(String[] args) {
+    static void main(String[] args) {
         int code = run(args, System.out, System.err);
         // JSON/SARIF reporters do not end with a newline, so auto-flush does not
         // fire; flush explicitly before System.exit discards buffered output.

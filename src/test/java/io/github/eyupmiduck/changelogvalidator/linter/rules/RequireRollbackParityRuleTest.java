@@ -41,7 +41,7 @@ class RequireRollbackParityRuleTest {
                         "DROP TABLE c;"));
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("1 statement for 3 forward statements"));
+        assertTrue(violations.getFirst().message().contains("1 statement for 3 forward statements"));
     }
 
     /**
@@ -81,7 +81,7 @@ class RequireRollbackParityRuleTest {
                 .check(context(true, "CREATE TABLE a (x int); CREATE TABLE b (x int);", " -- nothing here"));
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("no executable statement"));
+        assertTrue(violations.getFirst().message().contains("no executable statement"));
     }
 
     /**
@@ -125,6 +125,6 @@ class RequireRollbackParityRuleTest {
         List<Finding> findings = new Linter(List.of(new RequireRollbackParityRule()), config).lint(List.of(more));
 
         assertEquals(1, findings.size());
-        assertEquals(RequireRollbackParityRule.ID, findings.get(0).ruleId());
+        assertEquals(RequireRollbackParityRule.ID, findings.getFirst().ruleId());
     }
 }

@@ -32,7 +32,7 @@ class RunInTransactionRequiredRuleTest {
                 .check(RuleTestSupport.context(true, "CREATE INDEX CONCURRENTLY idx ON t (c);"));
 
         assertEquals(1, violations.size());
-        Rule.Violation violation = violations.get(0);
+        Rule.Violation violation = violations.getFirst();
         assertTrue(violation.message().contains("CREATE INDEX CONCURRENTLY cannot run inside a transaction"));
         assertEquals(FILE, violation.file());
         assertEquals(1, violation.line());
@@ -61,7 +61,7 @@ class RunInTransactionRequiredRuleTest {
         List<Rule.Violation> violations = new RunInTransactionRequiredRule().check(context);
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("CREATE INDEX CONCURRENTLY"));
+        assertTrue(violations.getFirst().message().contains("CREATE INDEX CONCURRENTLY"));
     }
 
     /**
@@ -98,7 +98,7 @@ class RunInTransactionRequiredRuleTest {
                 .check(RuleTestSupport.context(true, null, "DROP INDEX CONCURRENTLY idx;"));
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("DROP INDEX CONCURRENTLY"));
+        assertTrue(violations.getFirst().message().contains("DROP INDEX CONCURRENTLY"));
     }
 
     /**
@@ -128,7 +128,7 @@ class RunInTransactionRequiredRuleTest {
                 .lint(List.of(changeSet));
 
         assertEquals(1, findings.size());
-        assertEquals(RunInTransactionRequiredRule.ID, findings.get(0).ruleId());
-        assertEquals(Severity.ERROR, findings.get(0).severity());
+        assertEquals(RunInTransactionRequiredRule.ID, findings.getFirst().ruleId());
+        assertEquals(Severity.ERROR, findings.getFirst().severity());
     }
 }

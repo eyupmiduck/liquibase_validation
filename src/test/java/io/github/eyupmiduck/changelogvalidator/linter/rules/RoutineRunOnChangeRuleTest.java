@@ -47,7 +47,7 @@ class RoutineRunOnChangeRuleTest {
                 .check(context(false, SqlSource.Kind.ROUTINE_BODY, null));
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("runOnChange"));
+        assertTrue(violations.getFirst().message().contains("runOnChange"));
         assertEquals(Severity.ERROR, new RoutineRunOnChangeRule().defaultSeverity());
         assertTrue(new RoutineRunOnChangeRule().enabledByDefault());
     }
@@ -69,9 +69,10 @@ class RoutineRunOnChangeRuleTest {
      */
     @Test
     void reportsRoutinesDeclaredInInlineAndFileSql() {
-        String sql = "CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$\n"
-                + "DECLARE total int;\n"
-                + "BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;";
+        String sql = """
+                CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$
+                DECLARE total int;
+                BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;""";
         for (SqlSource.Kind kind : List.of(SqlSource.Kind.INLINE_SQL, SqlSource.Kind.SQL_FILE)) {
             SqlSource source = new SqlSource(kind,
                     kind == SqlSource.Kind.INLINE_SQL ? null : RuleTestSupport.FILE,

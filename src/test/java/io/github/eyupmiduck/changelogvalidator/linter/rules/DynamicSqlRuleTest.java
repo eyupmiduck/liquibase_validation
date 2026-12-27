@@ -46,7 +46,7 @@ class DynamicSqlRuleTest {
                 "CREATE FUNCTION foo() RETURNS void AS $$ BEGIN EXECUTE format('DROP TABLE %I', 't'); END; $$ LANGUAGE plpgsql;")));
 
         assertEquals(1, violations.size());
-        Rule.Violation violation = violations.get(0);
+        Rule.Violation violation = violations.getFirst();
         assertEquals("EXECUTE", violation.statement());
         assertTrue(violation.message().contains("static rules cannot see"));
         assertEquals(FILE, violation.file());
@@ -92,13 +92,13 @@ class DynamicSqlRuleTest {
         Rule.Violation carriageReturn = new DynamicSqlRule().check(context(RuleTestSupport.unit(
                         SqlSource.Kind.ROUTINE_BODY,
                         "CREATE FUNCTION f() RETURNS void AS $$\rBEGIN\r  EXECUTE 'x';\rEND; $$ LANGUAGE plpgsql;")))
-                .get(0);
+                .getFirst();
         assertEquals(3, carriageReturn.line());
         assertEquals(3, carriageReturn.column());
 
         Rule.Violation astral = new DynamicSqlRule().check(context(RuleTestSupport.unit(
                 SqlSource.Kind.ROUTINE_BODY,
-                "CREATE FUNCTION f() RETURNS void AS $$😀 EXECUTE 'x';$$ LANGUAGE plpgsql;"))).get(0);
+                "CREATE FUNCTION f() RETURNS void AS $$😀 EXECUTE 'x';$$ LANGUAGE plpgsql;"))).getFirst();
         assertEquals(1, astral.line());
         assertEquals(41, astral.column());
     }
@@ -138,9 +138,10 @@ class DynamicSqlRuleTest {
      */
     @Test
     void checksRoutinesDeclaredInInlineAndFileSql() {
-        String sql = "CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$\n"
-                + "DECLARE total int;\n"
-                + "BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;";
+        String sql = """
+                CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$
+                DECLARE total int;
+                BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;""";
         for (SqlSource.Kind kind : List.of(SqlSource.Kind.INLINE_SQL, SqlSource.Kind.SQL_FILE)) {
             assertEquals(1, new DynamicSqlRule().check(context(RuleTestSupport.unit(kind, sql))).size(),
                     kind.name());

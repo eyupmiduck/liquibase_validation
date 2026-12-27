@@ -34,6 +34,6 @@ class SarifSampleChangelogTest {
                 Rules.projectRules(), Rules.projectAnalysisRules(config), config).lint(changeSets);
 
         assertEquals(1, findings.size(), () -> "unexpected findings: " + findings);
-        assertEquals(RequireConcurrentIndexCreationRule.ID, findings.get(0).ruleId());
+        assertEquals(RequireConcurrentIndexCreationRule.ID, findings.getFirst().ruleId());
     }
 }

@@ -42,8 +42,8 @@ class RequireDbmsPostgresqlRuleTest {
         List<Rule.Violation> violations = check(null, "CREATE INDEX CONCURRENTLY idx ON t (c);");
 
         assertEquals(1, violations.size());
-        assertEquals("CONCURRENTLY", violations.get(0).statement());
-        assertTrue(violations.get(0).message().contains("dbms=\"postgresql\""));
+        assertEquals("CONCURRENTLY", violations.getFirst().statement());
+        assertTrue(violations.getFirst().message().contains("dbms=\"postgresql\""));
     }
 
     /**
@@ -83,7 +83,7 @@ class RequireDbmsPostgresqlRuleTest {
         List<Rule.Violation> violations = check(null, sql);
 
         assertEquals(1, violations.size());
-        assertEquals("ALTER TABLE ... DETACH PARTITION CONCURRENTLY", violations.get(0).statement());
+        assertEquals("ALTER TABLE ... DETACH PARTITION CONCURRENTLY", violations.getFirst().statement());
         assertTrue(check("postgresql", sql).isEmpty());
     }
 
@@ -194,8 +194,8 @@ class RequireDbmsPostgresqlRuleTest {
                 "SELECT 1;\nCREATE INDEX CONCURRENTLY idx ON t (c);");
 
         assertEquals(1, violations.size());
-        assertEquals(2, violations.get(0).line());
-        assertEquals(1, violations.get(0).column());
+        assertEquals(2, violations.getFirst().line());
+        assertEquals(1, violations.getFirst().column());
     }
 
     /**
@@ -259,7 +259,7 @@ class RequireDbmsPostgresqlRuleTest {
         assertTrue(check(null, "CREATE INDEX idx ON t (concurrently);").isEmpty());
 
         assertEquals(1, check(null, "SELECT data ?| ARRAY['k'] FROM t;").size());
-        assertTrue(check(null, "SELECT data #>> '{a}' FROM t;").get(0).message().contains("#>>"));
+        assertTrue(check(null, "SELECT data #>> '{a}' FROM t;").getFirst().message().contains("#>>"));
     }
 
     /**
@@ -275,7 +275,7 @@ class RequireDbmsPostgresqlRuleTest {
         List<Finding> findings = Linter.withRules(List.of(new RequireDbmsPostgresqlRule())).lint(List.of(changeSet));
 
         assertEquals(1, findings.size());
-        assertEquals(RequireDbmsPostgresqlRule.ID, findings.get(0).ruleId());
-        assertEquals(Severity.ERROR, findings.get(0).severity());
+        assertEquals(RequireDbmsPostgresqlRule.ID, findings.getFirst().ruleId());
+        assertEquals(Severity.ERROR, findings.getFirst().severity());
     }
 }

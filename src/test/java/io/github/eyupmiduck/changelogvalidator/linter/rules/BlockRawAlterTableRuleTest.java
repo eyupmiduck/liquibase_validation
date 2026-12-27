@@ -39,7 +39,7 @@ class BlockRawAlterTableRuleTest {
         List<Rule.Violation> violations = check("ALTER TABLE ddl_utils.example ADD COLUMN c int;");
 
         assertEquals(1, violations.size());
-        Rule.Violation violation = violations.get(0);
+        Rule.Violation violation = violations.getFirst();
         assertEquals("ALTER TABLE", violation.statement());
         assertTrue(violation.message().contains("raw ALTER TABLE on ddl_utils.example"));
         assertTrue(violation.message().contains("ddl_utils.add_column"));
@@ -54,26 +54,26 @@ class BlockRawAlterTableRuleTest {
      */
     @Test
     void suggestsTheMatchingWrapper() {
-        assertTrue(check("ALTER TABLE t ALTER COLUMN c DROP NOT NULL;").get(0).message().contains("ddl_utils.drop_not_null"));
-        assertTrue(check("ALTER TABLE t ALTER COLUMN c SET NOT NULL;").get(0).message().contains("ddl_utils.ensure_not_null"));
+        assertTrue(check("ALTER TABLE t ALTER COLUMN c DROP NOT NULL;").getFirst().message().contains("ddl_utils.drop_not_null"));
+        assertTrue(check("ALTER TABLE t ALTER COLUMN c SET NOT NULL;").getFirst().message().contains("ddl_utils.ensure_not_null"));
         assertTrue(check("ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (c) REFERENCES u (id);")
-                .get(0).message().contains("ddl_utils.add_foreign_key"));
-        assertTrue(check("ALTER TABLE t ADD CONSTRAINT ck CHECK (c > 0);").get(0).message().contains("ddl_utils.add_check_constraint"));
-        assertTrue(check("ALTER TABLE t DROP COLUMN c;").get(0).message().contains("ddl_utils.drop_column"));
-        assertTrue(check("ALTER TABLE t DROP CONSTRAINT ck;").get(0).message().contains("ddl_utils.drop_constraint"));
-        assertTrue(check("ALTER TABLE t RENAME COLUMN a TO b;").get(0).message().contains("ddl_utils.rename_column"));
+                .getFirst().message().contains("ddl_utils.add_foreign_key"));
+        assertTrue(check("ALTER TABLE t ADD CONSTRAINT ck CHECK (c > 0);").getFirst().message().contains("ddl_utils.add_check_constraint"));
+        assertTrue(check("ALTER TABLE t DROP COLUMN c;").getFirst().message().contains("ddl_utils.drop_column"));
+        assertTrue(check("ALTER TABLE t DROP CONSTRAINT ck;").getFirst().message().contains("ddl_utils.drop_constraint"));
+        assertTrue(check("ALTER TABLE t RENAME COLUMN a TO b;").getFirst().message().contains("ddl_utils.rename_column"));
         assertTrue(check("ALTER TABLE t RENAME CONSTRAINT a TO b;")
-                .get(0).message().contains("ddl_utils.rename_constraint"));
-        assertTrue(check("ALTER TABLE t RENAME TO t2;").get(0).message().contains("ddl_utils.rename_table"));
+                .getFirst().message().contains("ddl_utils.rename_constraint"));
+        assertTrue(check("ALTER TABLE t RENAME TO t2;").getFirst().message().contains("ddl_utils.rename_table"));
         assertTrue(check("ALTER TABLE t ADD CONSTRAINT pk PRIMARY KEY (c);")
-                .get(0).message().contains("ddl_utils.add_primary_key_using_index"));
+                .getFirst().message().contains("ddl_utils.add_primary_key_using_index"));
         assertTrue(check("ALTER TABLE t ADD CONSTRAINT uq UNIQUE (c);")
-                .get(0).message().contains("ddl_utils.add_unique_constraint_using_index"));
+                .getFirst().message().contains("ddl_utils.add_unique_constraint_using_index"));
         assertTrue(check("ALTER TABLE t ADD PRIMARY KEY (c);")
-                .get(0).message().contains("ddl_utils.add_primary_key_using_index"));
+                .getFirst().message().contains("ddl_utils.add_primary_key_using_index"));
         assertTrue(check("ALTER TABLE t ADD UNIQUE (c);")
-                .get(0).message().contains("ddl_utils.add_unique_constraint_using_index"));
-        assertTrue(check("ALTER TABLE t SET (fillfactor = 70);").get(0).message().contains("matching ddl_utils"));
+                .getFirst().message().contains("ddl_utils.add_unique_constraint_using_index"));
+        assertTrue(check("ALTER TABLE t SET (fillfactor = 70);").getFirst().message().contains("matching ddl_utils"));
     }
 
     /**
@@ -82,7 +82,7 @@ class BlockRawAlterTableRuleTest {
      */
     @Test
     void reportsOnlyTheTableName() {
-        String message = check("ALTER TABLE t ADD COLUMN c int;").get(0).message();
+        String message = check("ALTER TABLE t ADD COLUMN c int;").getFirst().message();
 
         assertTrue(message.contains("on t "), message);
         assertFalse(message.contains("taddcolumn"), message);
@@ -119,9 +119,9 @@ class BlockRawAlterTableRuleTest {
     @Test
     void normalizesTheTableName() {
         assertTrue(check("ALTER TABLE Public.Example ADD COLUMN c int;")
-                .get(0).message().contains("on public.example"));
+                .getFirst().message().contains("on public.example"));
         assertTrue(check("ALTER TABLE \"Example\" ADD COLUMN c int;")
-                .get(0).message().contains("on Example"));
+                .getFirst().message().contains("on Example"));
     }
 
     /**
@@ -169,9 +169,10 @@ class BlockRawAlterTableRuleTest {
     void reportsTopLevelAlterTableInARoutineFile() {
         List<Rule.Violation> violations = new BlockRawAlterTableRule().check(context(RuleTestSupport.unit(
                 SqlSource.Kind.ROUTINE_BODY,
-                "CREATE OR REPLACE FUNCTION app.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"
-                        + "ALTER TABLE app.orders ADD COLUMN note text;\n"
-                        + "COMMENT ON FUNCTION app.f IS 'f';")));
+                """
+                        CREATE OR REPLACE FUNCTION app.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
+                        ALTER TABLE app.orders ADD COLUMN note text;
+                        COMMENT ON FUNCTION app.f IS 'f';""")));
 
         assertEquals(1, violations.size(), violations.toString());
         assertEquals(2, violations.getFirst().line());
@@ -205,7 +206,7 @@ class BlockRawAlterTableRuleTest {
         List<Rule.Violation> violations = new BlockRawAlterTableRule().check(context);
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("raw ALTER TABLE on t"));
+        assertTrue(violations.getFirst().message().contains("raw ALTER TABLE on t"));
     }
 
     /**
@@ -276,11 +277,11 @@ class BlockRawAlterTableRuleTest {
     @Test
     void doesNotClaimRenameWhenRenameIsAnIdentifier() {
         assertTrue(check("ALTER TABLE t ADD CONSTRAINT rename UNIQUE (a);")
-                .get(0).message().contains("ddl_utils.add_unique_constraint_using_index"));
+                .getFirst().message().contains("ddl_utils.add_unique_constraint_using_index"));
         assertTrue(check("ALTER TABLE t ADD COLUMN rename text;")
-                .get(0).message().contains("ddl_utils.add_column"));
+                .getFirst().message().contains("ddl_utils.add_column"));
         assertTrue(check("ALTER TABLE t RENAME old TO new;")
-                .get(0).message().contains("ddl_utils.rename_column"));
+                .getFirst().message().contains("ddl_utils.rename_column"));
     }
 
     /**
@@ -311,7 +312,7 @@ class BlockRawAlterTableRuleTest {
         List<Finding> findings = Linter.withRules(List.of(new BlockRawAlterTableRule())).lint(List.of(changeSet));
 
         assertEquals(1, findings.size());
-        assertEquals(BlockRawAlterTableRule.ID, findings.get(0).ruleId());
-        assertEquals(Severity.ERROR, findings.get(0).severity());
+        assertEquals(BlockRawAlterTableRule.ID, findings.getFirst().ruleId());
+        assertEquals(Severity.ERROR, findings.getFirst().severity());
     }
 }

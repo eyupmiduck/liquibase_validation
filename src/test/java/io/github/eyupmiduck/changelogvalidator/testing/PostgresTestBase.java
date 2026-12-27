@@ -322,7 +322,6 @@ public abstract class PostgresTestBase {
      * stop failure as suppressed. Package-private so the reset contract can be
      * tested without a real container.
      *
-     * @param failed  the container to stop, or {@code null}
      * @param failure the startup failure
      */
     static void resetContainerAfterFailure(Runnable stop, Exception failure) {

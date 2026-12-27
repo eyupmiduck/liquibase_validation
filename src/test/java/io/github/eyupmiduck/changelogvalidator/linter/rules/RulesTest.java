@@ -69,21 +69,23 @@ class RulesTest {
     }
 
     private static RuleContext oracleContext(String ruleId) {
-        if (ruleId.equals(SingleStatementRule.ID)) {
-            return oracleContext(false, false, false,
-                    List.of(RuleTestSupport.unit("CREATE INDEX CONCURRENTLY a ON t (c);"
-                            + " CREATE INDEX CONCURRENTLY b ON t (c);")),
-                    List.of(), "001-x", "a");
-        }
-        if (ruleId.equals(PreferSingleStatementRule.ID)) {
-            return oracleContext(false, false, false,
-                    List.of(RuleTestSupport.unit("SELECT 1; SELECT 2;")),
-                    List.of(), "001-x", "a");
-        }
-        if (ruleId.equals(RequireRollbackParityRule.ID)) {
-            return oracleContext(true, false, true,
-                    List.of(RuleTestSupport.unit("CREATE TABLE a (x int); CREATE TABLE b (x int);")),
-                    List.of(RuleTestSupport.unit("DROP TABLE a;")), "001-x", "a");
+        switch (ruleId) {
+            case SingleStatementRule.ID -> {
+                return oracleContext(false, false, false,
+                        List.of(RuleTestSupport.unit("CREATE INDEX CONCURRENTLY a ON t (c);"
+                                + " CREATE INDEX CONCURRENTLY b ON t (c);")),
+                        List.of(), "001-x", "a");
+            }
+            case PreferSingleStatementRule.ID -> {
+                return oracleContext(false, false, false,
+                        List.of(RuleTestSupport.unit("SELECT 1; SELECT 2;")),
+                        List.of(), "001-x", "a");
+            }
+            case RequireRollbackParityRule.ID -> {
+                return oracleContext(true, false, true,
+                        List.of(RuleTestSupport.unit("CREATE TABLE a (x int); CREATE TABLE b (x int);")),
+                        List.of(RuleTestSupport.unit("DROP TABLE a;")), "001-x", "a");
+            }
         }
         String sql = "CREATE INDEX CONCURRENTLY idxc ON t (c);"
                 + " CREATE INDEX idx ON t (c); DROP INDEX idx;"

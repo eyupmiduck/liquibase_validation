@@ -88,7 +88,7 @@ class SqlStatementSplitterTest {
         List<SqlStatement> statements = SqlStatementSplitter.split(sql);
 
         assertEquals(1, statements.size());
-        assertTrue(statements.get(0).text().contains("PERFORM 1; PERFORM 2;"));
+        assertTrue(statements.getFirst().text().contains("PERFORM 1; PERFORM 2;"));
     }
 
     /**
@@ -99,7 +99,7 @@ class SqlStatementSplitterTest {
         List<SqlStatement> statements = SqlStatementSplitter.split("SELECT 1");
 
         assertEquals(1, statements.size());
-        assertEquals("SELECT 1", statements.get(0).text());
+        assertEquals("SELECT 1", statements.getFirst().text());
     }
 
     /**
@@ -121,7 +121,7 @@ class SqlStatementSplitterTest {
         List<SqlStatement> statements = SqlStatementSplitter.split("SELECT 1; SELECT 2;", false, ";", true);
 
         assertEquals(1, statements.size());
-        assertEquals("SELECT 1; SELECT 2;", statements.get(0).text());
+        assertEquals("SELECT 1; SELECT 2;", statements.getFirst().text());
     }
 
     /**
@@ -214,7 +214,7 @@ class SqlStatementSplitterTest {
         List<SqlStatement> statements = SqlStatementSplitter.split("SELECT 1; SELECT 2;", true, "", true);
 
         assertEquals(1, statements.size());
-        assertEquals("SELECT 1; SELECT 2;", statements.get(0).text());
+        assertEquals("SELECT 1; SELECT 2;", statements.getFirst().text());
     }
 
     /**
@@ -225,8 +225,8 @@ class SqlStatementSplitterTest {
     void stripsCommentsWhenRequested() {
         String sql = "SELECT -- inner\n 1;";
 
-        String stripped = SqlStatementSplitter.split(sql, true, ";", true).get(0).text();
-        String kept = SqlStatementSplitter.split(sql, true, ";", false).get(0).text();
+        String stripped = SqlStatementSplitter.split(sql, true, ";", true).getFirst().text();
+        String kept = SqlStatementSplitter.split(sql, true, ";", false).getFirst().text();
 
         assertFalse(stripped.contains("-- inner"));
         assertTrue(kept.contains("-- inner"));
@@ -248,7 +248,7 @@ class SqlStatementSplitterTest {
         List<SqlStatement> statements = SqlStatementSplitter.split(sql);
 
         assertEquals(1, statements.size());
-        assertEquals("CREATE INDEX CONCURRENTLY idx ON t (c)", statements.get(0).text());
+        assertEquals("CREATE INDEX CONCURRENTLY idx ON t (c)", statements.getFirst().text());
     }
 
     /**
@@ -257,7 +257,7 @@ class SqlStatementSplitterTest {
      */
     @Test
     void usesTheLastTokenForDelimitedOffsets() {
-        SqlStatement statement = SqlStatementSplitter.split("SELECT 1 /*c*/;", true, ";", false).get(0);
+        SqlStatement statement = SqlStatementSplitter.split("SELECT 1 /*c*/;", true, ";", false).getFirst();
 
         assertEquals("SELECT 1", statement.text());
         assertEquals(8, statement.endOffset());
@@ -291,9 +291,9 @@ class SqlStatementSplitterTest {
      */
     @Test
     void strippingCommentsDoesNotFuseTokens() {
-        assertEquals("SELECT 1", SqlStatementSplitter.split("SELECT/*c*/1").get(0).text());
-        assertEquals("SELECT a b", SqlStatementSplitter.split("SELECT a/*c*/b").get(0).text());
-        assertEquals("'a' 'b'", SqlStatementSplitter.split("'a'/*c*/'b'").get(0).text());
+        assertEquals("SELECT 1", SqlStatementSplitter.split("SELECT/*c*/1").getFirst().text());
+        assertEquals("SELECT a b", SqlStatementSplitter.split("SELECT a/*c*/b").getFirst().text());
+        assertEquals("'a' 'b'", SqlStatementSplitter.split("'a'/*c*/'b'").getFirst().text());
     }
 
     /**
@@ -437,7 +437,7 @@ class SqlStatementSplitterTest {
                 $$""";
         List<SqlStatement> commentStatements = SqlStatementSplitter.split(inComment, true, "$$", true);
         assertEquals(1, commentStatements.size(), commentStatements.toString());
-        assertEquals("SELECT 1", commentStatements.get(0).text());
+        assertEquals("SELECT 1", commentStatements.getFirst().text());
     }
 
     /**
@@ -479,7 +479,7 @@ class SqlStatementSplitterTest {
     void trimsDollarQuoteDelimitedOffsetsToTheTokens() {
         String sql = "$$\n-- note\nSELECT 2 -- trailing\n$$";
 
-        SqlStatement statement = SqlStatementSplitter.split(sql, true, "$$", false).get(0);
+        SqlStatement statement = SqlStatementSplitter.split(sql, true, "$$", false).getFirst();
 
         assertEquals(sql.indexOf("SELECT 2"), statement.startOffset());
         assertEquals(sql.indexOf("SELECT 2") + "SELECT 2".length(), statement.endOffset());

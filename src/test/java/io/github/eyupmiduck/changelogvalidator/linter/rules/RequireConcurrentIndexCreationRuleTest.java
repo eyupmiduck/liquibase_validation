@@ -42,7 +42,7 @@ class RequireConcurrentIndexCreationRuleTest {
                 .check(RuleTestSupport.context("CREATE INDEX idx ON t (c);"));
 
         assertEquals(1, violations.size());
-        Rule.Violation violation = violations.get(0);
+        Rule.Violation violation = violations.getFirst();
         assertEquals("CREATE INDEX", violation.statement());
         assertTrue(violation.message().contains("blocks writes on t"));
         assertEquals(FILE, violation.file());
@@ -77,7 +77,7 @@ class RequireConcurrentIndexCreationRuleTest {
         List<Rule.Violation> only = new RequireConcurrentIndexCreationRule()
                 .check(RuleTestSupport.context("CREATE INDEX idx ON ONLY t (c);"));
         assertEquals(1, only.size());
-        assertTrue(only.get(0).message().contains("blocks writes on t"));
+        assertTrue(only.getFirst().message().contains("blocks writes on t"));
     }
 
     /**
@@ -237,7 +237,7 @@ class RequireConcurrentIndexCreationRuleTest {
                 .check(new RuleContext(changeSet, List.of(unsplit), List.of()));
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("blocks writes on t"));
+        assertTrue(violations.getFirst().message().contains("blocks writes on t"));
 
         assertEquals(1, new RequireConcurrentIndexCreationRule()
                 .check(RuleTestSupport.context("CREATE TABLE t (c int);", "CREATE INDEX idx ON t (c);")).size());
@@ -262,7 +262,7 @@ class RequireConcurrentIndexCreationRuleTest {
                 .lint(List.of(changeSet("CREATE INDEX idx ON t (c);")));
 
         assertEquals(1, findings.size());
-        assertEquals(RequireConcurrentIndexCreationRule.ID, findings.get(0).ruleId());
-        assertEquals(Severity.WARNING, findings.get(0).severity());
+        assertEquals(RequireConcurrentIndexCreationRule.ID, findings.getFirst().ruleId());
+        assertEquals(Severity.WARNING, findings.getFirst().severity());
     }
 }

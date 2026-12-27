@@ -88,9 +88,10 @@ class RoutineTransactionControlRuleTest {
      */
     @Test
     void checksFunctionsDeclaredInInlineAndFileSql() {
-        String sql = "CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$\n"
-                + "DECLARE total int;\n"
-                + "BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;";
+        String sql = """
+                CREATE OR REPLACE FUNCTION app.f(x int) RETURNS SETOF app.t LANGUAGE plpgsql AS $$
+                DECLARE total int;
+                BEGIN RETURN QUERY SELECT * FROM app.t; COMMIT; EXECUTE 'x'; END $$;""";
         for (SqlSource.Kind kind : List.of(SqlSource.Kind.INLINE_SQL, SqlSource.Kind.SQL_FILE)) {
             assertEquals(1, new RoutineTransactionControlRule().check(context(kind, sql)).size(), kind.name());
         }

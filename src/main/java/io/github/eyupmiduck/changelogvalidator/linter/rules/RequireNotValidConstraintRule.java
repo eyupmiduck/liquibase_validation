@@ -129,7 +129,7 @@ public final class RequireNotValidConstraintRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
-        if (!RuleSupport.appliesToPostgres(context.changeSet())) {
+        if (RuleSupport.appliesToPostgres(context.changeSet())) {
             return List.of();
         }
         List<SqlUnit> forward = RuleSupport.applicableToPostgres(context.forward());

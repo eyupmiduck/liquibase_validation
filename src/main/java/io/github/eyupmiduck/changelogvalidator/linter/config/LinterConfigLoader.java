@@ -69,10 +69,10 @@ public final class LinterConfigLoader {
             if (documents.size() > 1) {
                 throw new IllegalArgumentException("config must contain exactly one YAML document: " + configFile);
             }
-            if (documents.isEmpty() || documents.get(0) == null) {
+            if (documents.isEmpty() || documents.getFirst() == null) {
                 return LinterConfig.defaults();
             }
-            if (!(documents.get(0) instanceof Map<?, ?> map)) {
+            if (!(documents.getFirst() instanceof Map<?, ?> map)) {
                 throw new IllegalArgumentException("config must be a mapping: " + configFile);
             }
             return parse(map);
