@@ -89,10 +89,10 @@ public final class RuleDocumentation {
 
     private static void appendSeparator(StringBuilder table, int ruleWidth, int severityWidth,
                                         int defaultWidth, int descriptionWidth) {
-        table.append('|').append("-".repeat(ruleWidth + 2))
-                .append('|').append("-".repeat(severityWidth + 2))
-                .append('|').append("-".repeat(defaultWidth + 2))
-                .append('|').append("-".repeat(descriptionWidth + 2))
+        table.append('|').repeat("-", ruleWidth + 2)
+                .append('|').repeat("-", severityWidth + 2)
+                .append('|').repeat("-", defaultWidth + 2)
+                .append('|').repeat("-", descriptionWidth + 2)
                 .append("|\n");
     }
 

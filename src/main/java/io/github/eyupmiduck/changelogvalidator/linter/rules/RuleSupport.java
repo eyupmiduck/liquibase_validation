@@ -39,7 +39,7 @@ final class RuleSupport {
      * @return {@code true} when the changeset can run on PostgreSQL
      */
     static boolean appliesToPostgres(ChangeSet changeSet) {
-        return SqlModification.appliesToPostgres(changeSet.dbms());
+        return !SqlModification.appliesToPostgres(changeSet.dbms());
     }
 
     /**

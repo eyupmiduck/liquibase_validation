@@ -396,7 +396,7 @@ public final class GrantAssertions {
 
         Set<String> missing = new LinkedHashSet<>();
         forwardGrants.forEach((object, privileges) -> privileges.forEach((privilege, all) -> {
-            if (!covers(rollbackRevokes.get(object), privilege)) {
+            if (covers(rollbackRevokes.get(object), privilege)) {
                 missing.add(object + " (" + privilege + ")");
             }
         }));
@@ -406,8 +406,8 @@ public final class GrantAssertions {
 
         Set<String> stale = new LinkedHashSet<>();
         rollbackRevokes.forEach((object, privileges) -> privileges.forEach((privilege, all) -> {
-            if (!covers(forwardGrants.get(object), privilege)
-                    && !covers(forwardRevokes.get(object), privilege)) {
+            if (covers(forwardGrants.get(object), privilege)
+                    && covers(forwardRevokes.get(object), privilege)) {
                 stale.add(object + " (" + privilege + ")");
             }
         }));
@@ -417,8 +417,8 @@ public final class GrantAssertions {
     }
 
     private static boolean covers(Map<String, Boolean> privileges, String privilege) {
-        return privileges != null
-                && (Boolean.TRUE.equals(privileges.get("ALL")) || privileges.containsKey(privilege));
+        return privileges == null
+                || (!Boolean.TRUE.equals(privileges.get("ALL")) && !privileges.containsKey(privilege));
     }
 
     /**

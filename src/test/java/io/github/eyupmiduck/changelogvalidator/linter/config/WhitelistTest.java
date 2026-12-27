@@ -119,7 +119,7 @@ class WhitelistTest {
 
         assertTrue(report.unmatched().isEmpty());
         assertEquals(1, report.stale().size());
-        assertEquals("999-gone", report.stale().get(0).changeset());
+        assertEquals("999-gone", report.stale().getFirst().changeset());
     }
 
     /**

@@ -117,8 +117,8 @@ class ChangelogModelTest {
                 changelogRoot, changelogRoot.resolve("db.changelog-master.xml"));
 
         assertEquals(1, changesets.size());
-        assertEquals("001-prefixed", changesets.get(0).id());
-        assertEquals(1, changesets.get(0).sqlSources().size());
+        assertEquals("001-prefixed", changesets.getFirst().id());
+        assertEquals(1, changesets.getFirst().sqlSources().size());
     }
 
     /**
@@ -288,7 +288,7 @@ class ChangelogModelTest {
                 ChangelogModel.changesets(changelogRoot, master), "001-index");
 
         assertEquals(lineOf("changes.xml", "<changeSet"), changeSet.line());
-        assertEquals(lineOf("changes.xml", "<createIndex"), changeSet.sqlSources().get(0).line());
+        assertEquals(lineOf("changes.xml", "<createIndex"), changeSet.sqlSources().getFirst().line());
     }
 
     private int lineOf(String file, String marker) throws IOException {
@@ -312,13 +312,13 @@ class ChangelogModelTest {
         assertFalse(create.runOnChange());
         assertNull(create.dbms());
         assertEquals(1, create.sqlSources().size());
-        SqlSource forward = create.sqlSources().get(0);
+        SqlSource forward = create.sqlSources().getFirst();
         assertEquals(SqlSource.Kind.SQL_FILE, forward.kind());
         assertEquals(changelogRoot.resolve("sql_changes/001-create.sql").normalize(), forward.path());
         assertTrue(create.rollbackDefined());
         assertEquals(1, create.rollbackSources().size());
         assertEquals(changelogRoot.resolve("rollback/001-create-rollback.sql").normalize(),
-                create.rollbackSources().get(0).path());
+                create.rollbackSources().getFirst().path());
     }
 
     /**
@@ -333,7 +333,7 @@ class ChangelogModelTest {
         assertEquals("postgresql", index.dbms());
         assertEquals("dev", index.context());
         assertEquals("core", index.labels());
-        SqlSource inline = index.sqlSources().get(0);
+        SqlSource inline = index.sqlSources().getFirst();
         assertTrue(inline.isInline());
         assertNull(inline.path());
         assertTrue(inline.text().contains("CREATE INDEX CONCURRENTLY"));
@@ -352,7 +352,7 @@ class ChangelogModelTest {
     void appliesLiquibaseDefaults() throws IOException {
         ChangeSet defaults = ChangelogTestSupport.byId(ChangelogModel.changesets(changelogRoot, master), "003-defaults");
 
-        SqlSource inline = defaults.sqlSources().get(0);
+        SqlSource inline = defaults.sqlSources().getFirst();
         assertTrue(inline.splitStatements());
         assertNull(inline.endDelimiter());
         assertFalse(inline.stripComments());
@@ -429,8 +429,8 @@ class ChangelogModelTest {
         List<ChangeSet> changesets = ChangelogModel.changesets(changelogRoot, master);
 
         assertEquals(changelogRoot.resolve("sql_changes/005-root.sql").normalize(),
-                ChangelogTestSupport.byId(changesets, "005-root-relative").sqlSources().get(0).path());
-        assertEquals("", ChangelogTestSupport.byId(changesets, "006-empty-delimiter").sqlSources().get(0).endDelimiter());
+                ChangelogTestSupport.byId(changesets, "005-root-relative").sqlSources().getFirst().path());
+        assertEquals("", ChangelogTestSupport.byId(changesets, "006-empty-delimiter").sqlSources().getFirst().endDelimiter());
     }
 
     /**
@@ -443,15 +443,15 @@ class ChangelogModelTest {
 
         ChangeSet procedure = ChangelogTestSupport.byId(changesets, "function-ddl_utils.foo");
         assertTrue(procedure.runOnChange());
-        assertEquals(SqlSource.Kind.ROUTINE_BODY, procedure.sqlSources().get(0).kind());
+        assertEquals(SqlSource.Kind.ROUTINE_BODY, procedure.sqlSources().getFirst().kind());
         assertEquals(changelogRoot.resolve("functions/ddl_utils/foo.sql").normalize(),
-                procedure.sqlSources().get(0).path());
+                procedure.sqlSources().getFirst().path());
         assertTrue(procedure.rollbackDefined());
         assertEquals(changelogRoot.resolve("functions-rollback/ddl_utils/foo-rollback.sql").normalize(),
-                procedure.rollbackSources().get(0).path());
+                procedure.rollbackSources().getFirst().path());
 
         assertEquals(SqlSource.Kind.ROUTINE_BODY,
-                ChangelogTestSupport.byId(changesets, "function-ddl_utils.bar").sqlSources().get(0).kind());
+                ChangelogTestSupport.byId(changesets, "function-ddl_utils.bar").sqlSources().getFirst().kind());
     }
 
     /**
@@ -701,7 +701,7 @@ class ChangelogModelTest {
                 changelogRoot, changelogRoot.resolve("db.changelog-master.xml"));
 
         assertEquals(2, changesets.size());
-        ChangeSet create = changesets.get(0);
+        ChangeSet create = changesets.getFirst();
         assertEquals("001-create", create.id());
         assertEquals("alice", create.author());
         assertTrue(create.sqlSources().getFirst().text().contains("CREATE TABLE t"));

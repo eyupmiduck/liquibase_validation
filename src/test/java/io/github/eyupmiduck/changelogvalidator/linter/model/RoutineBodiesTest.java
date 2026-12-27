@@ -182,7 +182,7 @@ class RoutineBodiesTest {
         List<RoutineBodies.Body> bodies = RoutineBodies.find(List.of(unit(sql)));
 
         assertEquals(2, bodies.size());
-        assertEquals("a", bodies.get(0).name());
+        assertEquals("a", bodies.getFirst().name());
         assertTrue(bodies.get(0).tokens().stream().anyMatch(token -> token.matchesKeyword("BEGIN")));
         assertTrue(bodies.get(0).tokens().stream().noneMatch(token -> token.matchesKeyword("SELECT")
                 && token.text().equals("2")));

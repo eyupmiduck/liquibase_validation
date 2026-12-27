@@ -425,8 +425,10 @@ class ProjectAnalysisTest {
     @Test
     void projectRulesSeeTopLevelStatementsInRoutineFiles() throws IOException {
         write("functions/app/f.sql",
-                "CREATE OR REPLACE FUNCTION app.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"
-                        + "CREATE TABLE app.t (id int);\n");
+                """
+                        CREATE OR REPLACE FUNCTION app.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
+                        CREATE TABLE app.t (id int);
+                        """);
         Path changes = root.resolve("changes1.xml");
         Files.writeString(changes, ChangelogTestSupport.changelog("""
                 <changeSet id="a" author="me">

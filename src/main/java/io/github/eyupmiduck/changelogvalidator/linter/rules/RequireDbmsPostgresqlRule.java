@@ -232,7 +232,7 @@ public final class RequireDbmsPostgresqlRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
-        if (!RuleSupport.appliesToPostgres(context.changeSet()) || gatedOnPostgres(context.changeSet())) {
+        if (RuleSupport.appliesToPostgres(context.changeSet()) || gatedOnPostgres(context.changeSet())) {
             return List.of();
         }
         List<Violation> violations = new ArrayList<>();

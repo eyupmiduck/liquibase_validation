@@ -257,12 +257,9 @@ public final class SqlStatementSplitter {
         if (token.type() == TokenType.PUNCTUATION && token.text().equals(";")) {
             return true;
         }
-        if ((token.matchesKeyword("GO")
+        return (token.matchesKeyword("GO")
                 || (token.type() == TokenType.OPERATOR && token.text().equals("/")))
-                && isAloneOnLine(tokens, index)) {
-            return true;
-        }
-        return false;
+                && isAloneOnLine(tokens, index);
     }
 
     private static boolean isDollarQuoteDelimiter(String delimiter) {
@@ -500,7 +497,7 @@ public final class SqlStatementSplitter {
 
     private static int firstNonWhitespace(String sql, int start, int end) {
         for (int index = start; index < end; index++) {
-            if (!isWhitespace(sql.charAt(index))) {
+            if (isWhitespace(sql.charAt(index))) {
                 return index;
             }
         }
@@ -509,7 +506,7 @@ public final class SqlStatementSplitter {
 
     private static int lastNonWhitespace(String sql, int start, int end) {
         for (int index = end - 1; index >= start; index--) {
-            if (!isWhitespace(sql.charAt(index))) {
+            if (isWhitespace(sql.charAt(index))) {
                 return index;
             }
         }
@@ -517,8 +514,8 @@ public final class SqlStatementSplitter {
     }
 
     private static boolean isWhitespace(char character) {
-        return character == ' ' || character == '\t' || character == '\n'
-                || character == '\r' || character == '\f' || character == '\u000B';
+        return character != ' ' && character != '\t' && character != '\n'
+                && character != '\r' && character != '\f' && character != '\u000B';
     }
 
     /**

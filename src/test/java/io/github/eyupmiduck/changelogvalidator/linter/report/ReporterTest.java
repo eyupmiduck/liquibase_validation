@@ -50,15 +50,15 @@ class ReporterTest {
 
         List<Map<String, Object>> parsed = new Yaml().load(out.toString());
         assertEquals(2, parsed.size());
-        assertEquals("rule-a", parsed.get(0).get("rule"));
-        assertEquals("warning", parsed.get(0).get("severity"));
-        assertEquals("cs-1", parsed.get(0).get("changeSetId"));
-        assertEquals("me", parsed.get(0).get("changeSetAuthor"));
-        assertEquals("/db/changelog.xml", parsed.get(0).get("file"));
-        assertEquals(3, parsed.get(0).get("line"));
-        assertEquals(5, parsed.get(0).get("column"));
-        assertEquals("CREATE INDEX CONCURRENTLY", parsed.get(0).get("statement"));
-        assertEquals("bad thing", parsed.get(0).get("message"));
+        assertEquals("rule-a", parsed.getFirst().get("rule"));
+        assertEquals("warning", parsed.getFirst().get("severity"));
+        assertEquals("cs-1", parsed.getFirst().get("changeSetId"));
+        assertEquals("me", parsed.getFirst().get("changeSetAuthor"));
+        assertEquals("/db/changelog.xml", parsed.getFirst().get("file"));
+        assertEquals(3, parsed.getFirst().get("line"));
+        assertEquals(5, parsed.getFirst().get("column"));
+        assertEquals("CREATE INDEX CONCURRENTLY", parsed.getFirst().get("statement"));
+        assertEquals("bad thing", parsed.getFirst().get("message"));
         assertEquals("fix it", parsed.get(0).get("help"));
         assertTrue(parsed.get(0).containsKey("help"));
         assertNull(parsed.get(1).get("help"));
@@ -78,7 +78,7 @@ class ReporterTest {
         Map<String, Object> sarif = new Yaml().load(out.toString());
         assertEquals("2.1.0", sarif.get("version"));
         List<Map<String, Object>> runs = (List<Map<String, Object>>) sarif.get("runs");
-        Map<String, Object> run = runs.get(0);
+        Map<String, Object> run = runs.getFirst();
         Map<String, Object> driver = (Map<String, Object>) run.get("tool");
         driver = (Map<String, Object>) driver.get("driver");
         assertEquals("liquibase-linter", driver.get("name"));
@@ -88,7 +88,7 @@ class ReporterTest {
         assertEquals("rule-a", results.get(0).get("ruleId"));
         assertEquals("warning", results.get(0).get("level"));
         assertEquals("note", results.get(1).get("level"));
-        Map<String, Object> location = (Map<String, Object>) ((List<?>) results.get(0).get("locations")).get(0);
+        Map<String, Object> location = (Map<String, Object>) ((List<?>) results.get(0).get("locations")).getFirst();
         Map<String, Object> physical = (Map<String, Object>) location.get("physicalLocation");
         Map<String, Object> artifact = (Map<String, Object>) physical.get("artifactLocation");
         assertEquals("file:///db/changelog.xml", artifact.get("uri"));

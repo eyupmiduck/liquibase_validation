@@ -113,7 +113,7 @@ public final class SqlNormalizer {
     }
 
     private static String substituteProperties(String sql, Map<String, String> properties) {
-        if (properties.isEmpty() || sql.indexOf("${") < 0) {
+        if (properties.isEmpty() || !sql.contains("${")) {
             return sql;
         }
         String current = sql;

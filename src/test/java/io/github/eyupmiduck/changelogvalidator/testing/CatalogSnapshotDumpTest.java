@@ -44,10 +44,10 @@ class CatalogSnapshotDumpTest {
             files = walked.filter(Files::isRegularFile).toList();
         }
         assertEquals(1, files.size());
-        String fileName = files.get(0).getFileName().toString();
+        String fileName = files.getFirst().getFileName().toString();
         assertTrue(fileName.endsWith(".json"), fileName);
         assertTrue(fileName.length() <= 21, () -> "a long signature should fall back to a hash: " + fileName);
-        assertEquals("{\"documented\": true}", Files.readString(files.get(0)).strip());
+        assertEquals("{\"documented\": true}", Files.readString(files.getFirst()).strip());
     }
 
     /**

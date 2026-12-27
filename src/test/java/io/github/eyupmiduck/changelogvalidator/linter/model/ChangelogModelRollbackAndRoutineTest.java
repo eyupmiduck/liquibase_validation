@@ -25,7 +25,7 @@ class ChangelogModelRollbackAndRoutineTest {
         Files.writeString(changelogRoot.resolve("db.changelog-master.xml"), ChangelogTestSupport.changelog(
                 "<include file=\"changes.xml\" relativeToChangelogFile=\"true\"/>"));
         Files.writeString(changelogRoot.resolve("changes.xml"), ChangelogTestSupport.changelog(changesBody));
-        return ChangelogModel.changesets(changelogRoot, changelogRoot.resolve("db.changelog-master.xml")).get(0);
+        return ChangelogModel.changesets(changelogRoot, changelogRoot.resolve("db.changelog-master.xml")).getFirst();
     }
 
     /**
@@ -44,7 +44,7 @@ class ChangelogModelRollbackAndRoutineTest {
                 """);
 
         assertEquals(1, changeSet.rollbackSources().size());
-        SqlSource rollback = changeSet.rollbackSources().get(0);
+        SqlSource rollback = changeSet.rollbackSources().getFirst();
         assertEquals(SqlSource.Kind.INLINE_SQL, rollback.kind());
         assertTrue(rollback.text().contains("DROP INDEX idx_t"));
     }
@@ -63,8 +63,8 @@ class ChangelogModelRollbackAndRoutineTest {
                 """);
 
         assertEquals(1, changeSet.rollbackSources().size());
-        assertEquals(SqlSource.Kind.INLINE_SQL, changeSet.rollbackSources().get(0).kind());
-        assertTrue(changeSet.rollbackSources().get(0).text().contains("DROP TABLE t"));
+        assertEquals(SqlSource.Kind.INLINE_SQL, changeSet.rollbackSources().getFirst().kind());
+        assertTrue(changeSet.rollbackSources().getFirst().text().contains("DROP TABLE t"));
     }
 
     /**
@@ -80,7 +80,7 @@ class ChangelogModelRollbackAndRoutineTest {
                 """);
 
         assertEquals(1, changeSet.sqlSources().size());
-        SqlSource source = changeSet.sqlSources().get(0);
+        SqlSource source = changeSet.sqlSources().getFirst();
         assertEquals(SqlSource.Kind.ROUTINE_BODY, source.kind());
         assertTrue(source.isInline());
         assertTrue(source.text().contains("PERFORM 1"));
@@ -123,6 +123,6 @@ class ChangelogModelRollbackAndRoutineTest {
 
         List<SqlModification> modifications = changeSet.normalisation().modifySql();
         assertEquals(1, modifications.size());
-        assertEquals("", modifications.get(0).with());
+        assertEquals("", modifications.getFirst().with());
     }
 }

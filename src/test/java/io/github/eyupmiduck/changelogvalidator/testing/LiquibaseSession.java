@@ -99,7 +99,7 @@ public final class LiquibaseSession implements AutoCloseable {
     public List<String> unrunChangeSets() {
         try {
             return liquibase.listUnrunChangeSets(new Contexts(), new LabelExpression()).stream()
-                    .map(changeSet -> changeSet.getId())
+                    .map(ChangeSet::getId)
                     .toList();
         } catch (LiquibaseException e) {
             throw new IllegalStateException("could not list unrun changesets: " + e.getMessage(), e);

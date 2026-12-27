@@ -199,7 +199,7 @@ class RoutineDocumentationCheckTest extends PostgresTestBase {
                         """);
 
         assertEquals(2, documented.size(), documented.toString());
-        assertEquals("app.add", documented.get(0).name());
+        assertEquals("app.add", documented.getFirst().name());
         assertEquals("i_a, i_b", documented.get(0).arguments());
         assertEquals(3, documented.get(0).line());
         assertEquals("app.no_args", documented.get(1).name());

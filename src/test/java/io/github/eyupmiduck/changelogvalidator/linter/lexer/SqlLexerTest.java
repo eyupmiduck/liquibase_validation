@@ -95,7 +95,7 @@ class SqlLexerTest {
         List<Token> tokens = SqlLexer.tokenize(sql);
 
         assertEquals(1, tokens.size());
-        assertEquals(expected, tokens.get(0).type());
+        assertEquals(expected, tokens.getFirst().type());
     }
 
     /**
@@ -114,7 +114,7 @@ class SqlLexerTest {
         List<Token> tokens = SqlLexer.tokenize("\t\r\f\u000B");
 
         assertEquals(1, tokens.size());
-        assertEquals(TokenType.WHITESPACE, tokens.get(0).type());
+        assertEquals(TokenType.WHITESPACE, tokens.getFirst().type());
     }
 
     /**
@@ -151,7 +151,7 @@ class SqlLexerTest {
         List<Token> tokens = SqlLexer.tokenize("$");
 
         assertEquals(1, tokens.size());
-        assertEquals(TokenType.ERROR, tokens.get(0).type());
+        assertEquals(TokenType.ERROR, tokens.getFirst().type());
     }
 
     /**
@@ -164,7 +164,7 @@ class SqlLexerTest {
         List<Token> tokens = SqlLexer.tokenize(sql);
 
         assertEquals(1, tokens.size());
-        assertEquals(expected, tokens.get(0).type());
+        assertEquals(expected, tokens.getFirst().type());
     }
 
     /**
@@ -175,8 +175,8 @@ class SqlLexerTest {
         List<Token> tokens = SqlLexer.tokenize("--x");
 
         assertEquals(1, tokens.size());
-        assertEquals(TokenType.LINE_COMMENT, tokens.get(0).type());
-        assertEquals("--x", tokens.get(0).text());
+        assertEquals(TokenType.LINE_COMMENT, tokens.getFirst().type());
+        assertEquals("--x", tokens.getFirst().text());
     }
 
     /**
@@ -221,8 +221,8 @@ class SqlLexerTest {
         List<Token> tokens = SqlLexer.tokenize("/* a /* b */ c */");
 
         assertEquals(1, tokens.size());
-        assertEquals(TokenType.BLOCK_COMMENT, tokens.get(0).type());
-        assertEquals("/* a /* b */ c */", tokens.get(0).text());
+        assertEquals(TokenType.BLOCK_COMMENT, tokens.getFirst().type());
+        assertEquals("/* a /* b */ c */", tokens.getFirst().text());
     }
 
     /**
@@ -246,7 +246,7 @@ class SqlLexerTest {
         assertEquals(3, directives.size());
         assertEquals("--changeset me:1 runInTransaction:false", directives.get(1).text());
         assertEquals(1, comments.size());
-        assertEquals("-- note", comments.get(0).text());
+        assertEquals("-- note", comments.getFirst().text());
     }
 
     /**
@@ -257,8 +257,8 @@ class SqlLexerTest {
     void keepsASupplementaryCharacterInOneErrorToken() {
         List<Token> tokens = SqlLexer.tokenize("😀 x");
 
-        assertEquals(TokenType.ERROR, tokens.get(0).type());
-        assertEquals("😀", tokens.get(0).text());
+        assertEquals(TokenType.ERROR, tokens.getFirst().type());
+        assertEquals("😀", tokens.getFirst().text());
         Token word = tokens.stream().filter(token -> token.type() == TokenType.WORD).findFirst().orElseThrow();
         assertEquals(3, word.column());
     }
@@ -284,7 +284,7 @@ class SqlLexerTest {
     void treatsATrailingDirectiveMarkerAsAComment() {
         List<Token> tokens = SqlLexer.tokenize("SELECT 1 -- rollback re-insert rows");
 
-        assertEquals(TokenType.LINE_COMMENT, tokens.get(tokens.size() - 1).type());
+        assertEquals(TokenType.LINE_COMMENT, tokens.getLast().type());
         assertTrue(tokens.stream().noneMatch(token -> token.type() == TokenType.DIRECTIVE));
     }
 
@@ -306,8 +306,8 @@ class SqlLexerTest {
         List<Token> bodies = tokens.stream().filter(t -> t.type() == TokenType.DOLLAR_STRING).toList();
 
         assertEquals(1, bodies.size());
-        assertTrue(bodies.get(0).text().contains("PERFORM 1;"));
-        assertTrue(bodies.get(0).text().startsWith("$$"));
+        assertTrue(bodies.getFirst().text().contains("PERFORM 1;"));
+        assertTrue(bodies.getFirst().text().startsWith("$$"));
     }
 
     /**
@@ -340,9 +340,9 @@ class SqlLexerTest {
         List<Token> tokens = SqlLexer.tokenize(sql);
 
         assertEquals(1, tokens.size());
-        assertEquals(TokenType.ERROR, tokens.get(0).type());
-        assertEquals(0, tokens.get(0).startOffset());
-        assertEquals(sql.length(), tokens.get(0).endOffset());
+        assertEquals(TokenType.ERROR, tokens.getFirst().type());
+        assertEquals(0, tokens.getFirst().startOffset());
+        assertEquals(sql.length(), tokens.getFirst().endOffset());
     }
 
     /**
@@ -385,8 +385,8 @@ class SqlLexerTest {
      */
     @Test
     void matchesKeywordsIgnoringCase() {
-        Token keyword = SqlLexer.tokenize("CREATE").get(0);
-        Token identifier = SqlLexer.tokenize("\"CREATE\"").get(0);
+        Token keyword = SqlLexer.tokenize("CREATE").getFirst();
+        Token identifier = SqlLexer.tokenize("\"CREATE\"").getFirst();
 
         assertTrue(keyword.matchesKeyword("create"));
         assertFalse(identifier.matchesKeyword("create"));
@@ -432,8 +432,8 @@ class SqlLexerTest {
     void terminatesLineCommentsAtCarriageReturn() {
         List<Token> tokens = SqlLexer.tokenize("-- note\rSELECT 1");
 
-        assertEquals(TokenType.LINE_COMMENT, tokens.get(0).type());
-        assertEquals("-- note", tokens.get(0).text());
+        assertEquals(TokenType.LINE_COMMENT, tokens.getFirst().type());
+        assertEquals("-- note", tokens.getFirst().text());
         assertTrue(tokens.stream().anyMatch(token -> token.matchesKeyword("SELECT")));
     }
 
@@ -491,13 +491,13 @@ class SqlLexerTest {
     void recognisesUnicodeEscapeForms() {
         List<Token> string = SqlLexer.tokenize("U&'abc'");
         assertEquals(1, string.size());
-        assertEquals(TokenType.STRING, string.get(0).type());
-        assertEquals("U&'abc'", string.get(0).text());
+        assertEquals(TokenType.STRING, string.getFirst().type());
+        assertEquals("U&'abc'", string.getFirst().text());
 
         List<Token> identifier = SqlLexer.tokenize("U&\"col\"");
         assertEquals(1, identifier.size());
-        assertEquals(TokenType.QUOTED_IDENTIFIER, identifier.get(0).type());
-        assertEquals("col", identifier.get(0).identifier());
+        assertEquals(TokenType.QUOTED_IDENTIFIER, identifier.getFirst().type());
+        assertEquals("col", identifier.getFirst().identifier());
 
         List<Token> withEscape = SqlLexer.tokenize("U&\"d\\0061t\" UESCAPE '\\'");
         assertEquals(TokenType.QUOTED_IDENTIFIER, withEscape.get(0).type());
@@ -511,7 +511,7 @@ class SqlLexerTest {
      */
     @Test
     void recognisesDirectivesWithWhitespace() {
-        assertEquals(TokenType.DIRECTIVE, SqlLexer.tokenize("-- changeset me:1").get(0).type());
-        assertEquals(TokenType.DIRECTIVE, SqlLexer.tokenize("--\trollback DROP TABLE t").get(0).type());
+        assertEquals(TokenType.DIRECTIVE, SqlLexer.tokenize("-- changeset me:1").getFirst().type());
+        assertEquals(TokenType.DIRECTIVE, SqlLexer.tokenize("--\trollback DROP TABLE t").getFirst().type());
     }
 }

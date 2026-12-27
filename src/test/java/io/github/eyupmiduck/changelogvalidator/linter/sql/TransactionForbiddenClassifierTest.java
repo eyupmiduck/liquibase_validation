@@ -213,8 +213,8 @@ class TransactionForbiddenClassifierTest {
                 SqlLexer.tokenize(sql), SqlStatementSplitter.split(sql), 17);
 
         assertEquals(1, classifications.size());
-        assertEquals(Family.CREATE_INDEX_CONCURRENTLY, classifications.get(0).family());
-        assertEquals("CREATE INDEX CONCURRENTLY idx ON t (c)", classifications.get(0).statement().text());
+        assertEquals(Family.CREATE_INDEX_CONCURRENTLY, classifications.getFirst().family());
+        assertEquals("CREATE INDEX CONCURRENTLY idx ON t (c)", classifications.getFirst().statement().text());
     }
 
     /**

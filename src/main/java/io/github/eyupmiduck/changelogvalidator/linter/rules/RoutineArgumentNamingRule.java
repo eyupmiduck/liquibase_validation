@@ -148,7 +148,7 @@ public final class RoutineArgumentNamingRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
-        if (!RuleSupport.appliesToPostgres(context.changeSet())) {
+        if (RuleSupport.appliesToPostgres(context.changeSet())) {
             return List.of();
         }
         List<Violation> violations = new ArrayList<>();

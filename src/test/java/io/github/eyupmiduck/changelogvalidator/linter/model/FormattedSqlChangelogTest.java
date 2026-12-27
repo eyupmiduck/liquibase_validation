@@ -43,7 +43,7 @@ class FormattedSqlChangelogTest {
                 """);
 
         assertEquals(2, changesets.size());
-        ChangeSet first = changesets.get(0);
+        ChangeSet first = changesets.getFirst();
         assertEquals("001-create", first.id());
         assertEquals("alice", first.author());
         assertTrue(first.runInTransaction());

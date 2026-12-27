@@ -112,11 +112,11 @@ class ChangelogModelNormalisationTest {
 
         ChangeSet createIndex = ChangelogTestSupport.byId(changesets, "010-create-index");
         assertEquals(1, createIndex.sqlSources().size());
-        assertTrue(createIndex.sqlSources().get(0).isInline());
-        assertEquals("CREATE INDEX ${idx_name} ON ${table_name} (c);", createIndex.sqlSources().get(0).text());
+        assertTrue(createIndex.sqlSources().getFirst().isInline());
+        assertEquals("CREATE INDEX ${idx_name} ON ${table_name} (c);", createIndex.sqlSources().getFirst().text());
 
         assertEquals(1, ChangelogTestSupport.byId(changesets, "013-drop-index").sqlSources().size());
-        assertEquals("DROP INDEX idx_t;", ChangelogTestSupport.byId(changesets, "013-drop-index").sqlSources().get(0).text());
+        assertEquals("DROP INDEX idx_t;", ChangelogTestSupport.byId(changesets, "013-drop-index").sqlSources().getFirst().text());
 
         ChangeSet fresh = ChangelogTestSupport.byId(changesets, "012-fresh-schema");
         assertEquals(2, fresh.sqlSources().size());
@@ -139,9 +139,9 @@ class ChangelogModelNormalisationTest {
         List<Finding> findings = linter.lint(changesets);
 
         assertEquals(1, findings.size(), () -> "unexpected findings: " + findings);
-        assertEquals("010-create-index", findings.get(0).changeSetId());
-        assertTrue(findings.get(0).message().contains("blocks writes on t"),
-                () -> "expected the substituted table, got: " + findings.get(0).message());
+        assertEquals("010-create-index", findings.getFirst().changeSetId());
+        assertTrue(findings.getFirst().message().contains("blocks writes on t"),
+                () -> "expected the substituted table, got: " + findings.getFirst().message());
     }
 
     /**

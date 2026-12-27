@@ -41,8 +41,8 @@ class RequireRollbackRuleTest {
                 .check(context(false, false, SqlSource.Kind.SQL_FILE));
 
         assertEquals(1, violations.size());
-        assertTrue(violations.get(0).message().contains("no rollback"));
-        assertEquals(Path.of("/changelog.xml"), violations.get(0).file());
+        assertTrue(violations.getFirst().message().contains("no rollback"));
+        assertEquals(Path.of("/changelog.xml"), violations.getFirst().file());
     }
 
     /**
@@ -148,7 +148,7 @@ class RequireRollbackRuleTest {
         List<Finding> findings = new Linter(List.of(new RequireRollbackRule()), config).lint(List.of(changeSet));
 
         assertEquals(1, findings.size());
-        assertEquals(RequireRollbackRule.ID, findings.get(0).ruleId());
-        assertEquals(Severity.WARNING, findings.get(0).severity());
+        assertEquals(RequireRollbackRule.ID, findings.getFirst().ruleId());
+        assertEquals(Severity.WARNING, findings.getFirst().severity());
     }
 }

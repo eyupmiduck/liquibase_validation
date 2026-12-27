@@ -78,7 +78,7 @@ public final class SingleStatementRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
-        if (context.changeSet().runInTransaction() || !RuleSupport.appliesToPostgres(context.changeSet())) {
+        if (context.changeSet().runInTransaction() || RuleSupport.appliesToPostgres(context.changeSet())) {
             return List.of();
         }
         List<Violation> violations = new ArrayList<>();

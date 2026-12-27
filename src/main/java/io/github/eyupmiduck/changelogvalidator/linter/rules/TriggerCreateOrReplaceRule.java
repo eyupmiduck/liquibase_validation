@@ -77,7 +77,7 @@ public final class TriggerCreateOrReplaceRule implements Rule {
 
     @Override
     public List<Violation> check(RuleContext context) {
-        if (!supported() || !RuleSupport.appliesToPostgres(context.changeSet())) {
+        if (!supported() || RuleSupport.appliesToPostgres(context.changeSet())) {
             return List.of();
         }
         List<Violation> violations = new ArrayList<>();
