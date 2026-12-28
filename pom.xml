@@ -6,7 +6,7 @@
 
     <groupId>io.github.eyupmiduck</groupId>
     <artifactId>liquibase-validation</artifactId>
-    <version>1.17.1</version>
+    <version>1.17.2</version>
     <packaging>jar</packaging>
 
     <name>liquibase-validation</name>
@@ -26,7 +26,7 @@
         <!-- Reproducible archives: maven-jar-plugin uses this timestamp for
              entry times instead of the build clock. Override it on the command
              line (for example with the commit timestamp) when desired. -->
-        <project.build.outputTimestamp>2026-12-13T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-28T03:06:00Z</project.build.outputTimestamp>
         <maven.compiler.release>25</maven.compiler.release>
         <junit.version>6.1.3</junit.version>
         <jacoco.version>0.8.16</jacoco.version>
