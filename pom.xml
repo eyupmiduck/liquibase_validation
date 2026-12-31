@@ -42,7 +42,7 @@
         <jooq.version>3.21.10</jooq.version>
         <liquibase.version>5.0.5</liquibase.version>
         <jakarta-xml-bind.version>4.0.6</jakarta-xml-bind.version>
-        <japicmp.version>0.28.0</japicmp.version>
+        <japicmp.version>1.0.0</japicmp.version>
         <!-- Published release the API compatibility gate compares against.
              Bump this when a new release is published (after its tag), and keep
              the dependency versions above in step with the consumer notes in
