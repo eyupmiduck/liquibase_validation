@@ -84,6 +84,31 @@ class CatalogSnapshotCompareTest {
     }
 
     /**
+     * Null document values compare consistently instead of throwing, and a
+     * difference involving a null document is rendered safely.
+     */
+    @Test
+    void comparesNullDocumentsWithoutCrashing() {
+        Map<String, String> fresh = new HashMap<>();
+        fresh.put("relation/same", null);
+        fresh.put("relation/removed", null);
+        fresh.put("relation/changed", "{\"kind\": \"table\"}");
+        Map<String, String> upgrade = new HashMap<>();
+        upgrade.put("relation/same", null);
+        upgrade.put("relation/changed", null);
+        upgrade.put("relation/removed", "{\"kind\": \"table\"}");
+
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(fresh, upgrade);
+
+        assertEquals(Set.of("relation/changed", "relation/removed"), report.changed().keySet());
+        assertNull(report.changed().get("relation/changed").actual());
+        assertNull(report.changed().get("relation/removed").expected());
+        String described = report.describe(10);
+        assertTrue(described.contains("relation/changed"), described);
+        assertTrue(described.contains("null"), described);
+    }
+
+    /**
      * The assertion passes an equivalent report.
      */
     @Test

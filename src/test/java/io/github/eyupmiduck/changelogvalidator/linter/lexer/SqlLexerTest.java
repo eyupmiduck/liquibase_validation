@@ -55,12 +55,14 @@ class SqlLexerTest {
                 Arguments.of("::", TokenType.OPERATOR),
                 Arguments.of("->>", TokenType.OPERATOR),
                 Arguments.of("@>", TokenType.OPERATOR),
+                Arguments.of("`", TokenType.OPERATOR),
                 Arguments.of("(", TokenType.PUNCTUATION),
                 Arguments.of(")", TokenType.PUNCTUATION),
                 Arguments.of("[", TokenType.PUNCTUATION),
                 Arguments.of("]", TokenType.PUNCTUATION),
                 Arguments.of(",", TokenType.PUNCTUATION),
                 Arguments.of(".", TokenType.PUNCTUATION),
+                Arguments.of("..", TokenType.PUNCTUATION),
                 Arguments.of(";", TokenType.PUNCTUATION));
     }
 
@@ -513,5 +515,25 @@ class SqlLexerTest {
     void recognisesDirectivesWithWhitespace() {
         assertEquals(TokenType.DIRECTIVE, SqlLexer.tokenize("-- changeset me:1").getFirst().type());
         assertEquals(TokenType.DIRECTIVE, SqlLexer.tokenize("--\trollback DROP TABLE t").getFirst().type());
+    }
+
+    /**
+     * A PL/pgSQL range keeps its two dots as one punctuation token, so adding
+     * whitespace around the range does not retokenise adjacent numbers.
+     */
+    @Test
+    void keepsPlpgsqlRangeSeparateFromAdjacentNumbers() {
+        List<Token> compact = SqlLexer.tokenize("1..10").stream()
+                .filter(token -> !token.isTrivia())
+                .toList();
+        List<Token> spaced = SqlLexer.tokenize("1 .. 10").stream()
+                .filter(token -> !token.isTrivia())
+                .toList();
+
+        assertEquals(List.of("1", "..", "10"), compact.stream().map(Token::text).toList());
+        assertEquals(List.of(TokenType.NUMBER, TokenType.PUNCTUATION, TokenType.NUMBER),
+                compact.stream().map(Token::type).toList());
+        assertEquals(compact.stream().map(token -> token.type() + ":" + token.text()).toList(),
+                spaced.stream().map(token -> token.type() + ":" + token.text()).toList());
     }
 }

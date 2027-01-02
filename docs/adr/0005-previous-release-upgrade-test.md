@@ -147,9 +147,15 @@ previous release and then the current changelog, but it also builds a second
 database from the current changelog alone and compares the two catalogs with
 `CatalogSnapshot`. A missing or extra column, constraint, index, routine
 signature, comment or grant now fails the test, not only an upgrade that throws.
-The deploy-only check remains the floor. `CatalogSnapshot` is deliberately a
-narrow helper for the upgrade and round-trip contracts; its supported objects
-and gaps are in ADR 0008 and the README.
+The deploy-only check remains the floor. `CatalogSnapshot` compares captured
+SQL definitions by token sequence, so a formatting-only whitespace edit to a
+released `runOnChange` routine (which Liquibase skips because its checksum
+normalises whitespace) does not fail the comparison; semantic and literal
+differences still do (see
+[ADR 0009](0009-whitespace-insensitive-catalog-comparison.md)).
+`CatalogSnapshot` is deliberately a narrow helper for the upgrade and
+round-trip contracts; its supported objects and gaps are in ADR 0008 and the
+README.
 
 The ongoing rule is the disable -> baseline release -> re-enable cycle, not a
 permanent removal and not a permanently disabled test:
