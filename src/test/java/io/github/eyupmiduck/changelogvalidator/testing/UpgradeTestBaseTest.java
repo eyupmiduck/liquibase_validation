@@ -95,7 +95,7 @@ class UpgradeTestBaseTest extends UpgradeTestBase {
                 LANGUAGE plpgsql
                 AS $function$
                 BEGIN
-                    RETURN 1;
+                        RETURN 1;
                 END
                 $function$
                 """;
@@ -273,16 +273,25 @@ class UpgradeTestBaseTest extends UpgradeTestBase {
         }
 
         /**
-         * Liquibase skips the whitespace-only checked-in changeset and the
-         * upgraded routine still works.
+         * Liquibase skips the whitespace-only checked-in changeset, the upgraded
+         * routine still works, and its raw body really differs from the current
+         * resource so the catalog comparison exercises formatting normalisation.
          */
         @Test
-        void upgradeSkipsFormattingOnlyEditAndKeepsTheRoutine() {
+        void upgradeSkipsFormattingOnlyEditAndKeepsTheRoutine() throws IOException {
             assertEquals(List.of("001-create-schema", "002-create-function"), report().previousRelease());
             assertTrue(report().currentRelease().isEmpty(),
                     () -> "a formatting-only edit must keep the changeset checksum, but current applied "
                             + report().currentRelease());
             assertEquals(1, upgradeDsl().fetchOne("SELECT formatting_app.value()").get(0, Integer.class));
+
+            String currentSql = TestResources.read(
+                    "db/changelog-formatting/changes/procedures/formatting_app/value.sql");
+            String upgradedDefinition = upgradeDsl().fetchOne(
+                            "SELECT pg_get_functiondef(?::regprocedure)", "formatting_app.value()")
+                    .get(0, String.class);
+            assertTrue(currentSql.contains("\n    RETURN 1;"), currentSql);
+            assertTrue(upgradedDefinition.contains("\n        RETURN 1;"), upgradedDefinition);
         }
     }
 
