@@ -45,16 +45,16 @@ strings differ:
 Only these JSON fields are normalised; names, owners, comments, ACLs, settings,
 types and all other fields stay exact:
 
-| Catalog kind | Normalised fields |
-|---|---|
-| `relation` | `view_definition` (array of lines), `partition_key`, `partition_bound` |
-| `column` | `default` |
-| `constraint` | `definition` |
-| `index` | `definition` |
-| `domain` | `default`, `constraints[].definition` |
-| `function` (functions and procedures) | `definition` (language-aware, below) |
-| `trigger` | `definition` |
-| `policy` | `using`, `check` |
+| Catalog kind                          | Normalised fields                                                      |
+|---------------------------------------|------------------------------------------------------------------------|
+| `relation`                            | `view_definition` (array of lines), `partition_key`, `partition_bound` |
+| `column`                              | `default`                                                              |
+| `constraint`                          | `definition`                                                           |
+| `index`                               | `definition`                                                           |
+| `domain`                              | `default`, `constraints[].definition`                                  |
+| `function` (functions and procedures) | `definition` (language-aware, below)                                   |
+| `trigger`                             | `definition`                                                           |
+| `policy`                              | `using`, `check`                                                       |
 
 The explicit list mirrors the fields produced by `pg_get_*` definition
 functions in `CatalogSnapshot`'s capture queries. Non-SQL fields are compared
@@ -84,8 +84,8 @@ as a sequence of tokens:
 
 ### Routine languages and bodies
 
-`pg_get_functiondef` wraps a string or PL/pgSQL body in a dollar-quoted literal
-(`AS $function$...$function$` or `AS $procedure$...$procedure$`). For the
+`pg_get_functiondef` wraps a string or PL/pgSQL body in a dollar-quoted literal (`AS $function$...$function$` or
+`AS $procedure$...$procedure$`). For the
 SQL-family languages `sql` and `plpgsql`:
 
 - The outer `CREATE OR REPLACE FUNCTION`/`PROCEDURE` statement is tokenised as
@@ -128,14 +128,14 @@ from-scratch and upgraded documents.
 
 ### Test matrix
 
-| Level | Test | Positive / negative cases |
-|---|---|---|
-| JSON reader unit | `CatalogDocumentTest` | parses objects, arrays, all value kinds and string escapes; keeps value kinds distinct; rejects malformed JSON and null input |
-| Comparison unit | `CatalogSnapshotNormalizationTest` | ignores PL/pgSQL, SQL dollar/single-quoted, `BEGIN ATOMIC` and `RETURN` formatting; ignores comment whitespace; normalises all table fields; normalises non-SQL outer statement while preserving its body literal |
-| Comparison unit (negative) | `CatalogSnapshotNormalizationTest` | reports semantic token changes, string/quoted-identifier/nested-dollar-literal whitespace changes, `- -` vs `--`, `/ *` vs `/*`, adjacent word/number boundary changes, comment content/kind changes, non-SQL body formatting changes, non-SQL field changes, lexer errors, malformed JSON and unexpected field shapes; preserves raw documents in `Report.Change` |
-| Live PostgreSQL | `CatalogSnapshotTest` | PL/pgSQL function and procedure reformat compare equivalent while raw `$function$`/`$procedure$` definitions differ; two databases with formatting-only routine drift compare equivalent; semantic routine, literal whitespace and view-definition changes are reported |
-| Upgrade fixture | `UpgradeTestBaseTest.FormattingOnlyUpgrade` | previous-release jar and current classpath changelog differ only by routine formatting; Liquibase skips the whitespace-only `runOnChange` edit and the catalog comparison passes |
-| Existing contracts | `CatalogSnapshotCompareTest`, `CatalogSnapshotDumpTest`, upgrade/round-trip/re-apply tests | missing/unexpected objects, overloads, raw dumps and genuine schema differences remain covered |
+| Level                      | Test                                                                                       | Positive / negative cases                                                                                                                                                                                                                                                                                                                                          |
+|----------------------------|--------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| JSON reader unit           | `CatalogDocumentTest`                                                                      | parses objects, arrays, all value kinds and string escapes; keeps value kinds distinct; rejects malformed JSON and null input                                                                                                                                                                                                                                      |
+| Comparison unit            | `CatalogSnapshotNormalizationTest`                                                         | ignores PL/pgSQL, SQL dollar/single-quoted, `BEGIN ATOMIC` and `RETURN` formatting; ignores comment whitespace; normalises all table fields; normalises non-SQL outer statement while preserving its body literal                                                                                                                                                  |
+| Comparison unit (negative) | `CatalogSnapshotNormalizationTest`                                                         | reports semantic token changes, string/quoted-identifier/nested-dollar-literal whitespace changes, `- -` vs `--`, `/ *` vs `/*`, adjacent word/number boundary changes, comment content/kind changes, non-SQL body formatting changes, non-SQL field changes, lexer errors, malformed JSON and unexpected field shapes; preserves raw documents in `Report.Change` |
+| Live PostgreSQL            | `CatalogSnapshotTest`                                                                      | PL/pgSQL function and procedure reformat compare equivalent while raw `$function$`/`$procedure$` definitions differ; two databases with formatting-only routine drift compare equivalent; semantic routine, literal whitespace and view-definition changes are reported                                                                                            |
+| Upgrade fixture            | `UpgradeTestBaseTest.FormattingOnlyUpgrade`                                                | previous-release jar and current classpath changelog differ only by routine formatting; Liquibase skips the whitespace-only `runOnChange` edit and the catalog comparison passes                                                                                                                                                                                   |
+| Existing contracts         | `CatalogSnapshotCompareTest`, `CatalogSnapshotDumpTest`, upgrade/round-trip/re-apply tests | missing/unexpected objects, overloads, raw dumps and genuine schema differences remain covered                                                                                                                                                                                                                                                                     |
 
 ## Alternatives considered
 

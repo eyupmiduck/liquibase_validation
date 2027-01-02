@@ -4,12 +4,7 @@ import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlLexer;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.SqlStringLiterals;
 import io.github.eyupmiduck.changelogvalidator.linter.lexer.Token;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.function.UnaryOperator;
 
 /**
@@ -265,6 +260,10 @@ final class CatalogDocument {
                 || character == '\uFEFF';
     }
 
+    private enum NullValue implements Value {
+        NULL
+    }
+
     private sealed interface Value permits ObjectValue, ArrayValue, StringValue, NumberValue, BooleanValue,
             NullValue, NormalizedSql {
     }
@@ -298,10 +297,6 @@ final class CatalogDocument {
     private record BooleanValue(boolean value) implements Value {
     }
 
-    private enum NullValue implements Value {
-        NULL
-    }
-
     private record NormalizedSql(List<String> tokens) implements Value {
         NormalizedSql {
             tokens = List.copyOf(tokens);
@@ -317,6 +312,10 @@ final class CatalogDocument {
         private Parser(String json) {
             this.json = json;
             this.length = json.length();
+        }
+
+        private static boolean isDigit(char character) {
+            return character >= '0' && character <= '9';
         }
 
         private Value parseDocument() {
@@ -531,10 +530,6 @@ final class CatalogDocument {
 
         private IllegalArgumentException error(String message) {
             return new IllegalArgumentException(message + " at JSON offset " + position);
-        }
-
-        private static boolean isDigit(char character) {
-            return character >= '0' && character <= '9';
         }
     }
 }

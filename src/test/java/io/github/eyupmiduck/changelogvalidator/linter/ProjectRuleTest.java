@@ -129,34 +129,34 @@ class ProjectRuleTest {
     private record ProbeProjectRule(boolean enabled) implements ProjectRule {
 
         @Override
-            public String id() {
-                return ID;
-            }
-
-            @Override
-            public Severity defaultSeverity() {
-                return Severity.WARNING;
-            }
-
-            @Override
-            public boolean enabledByDefault() {
-                return enabled;
-            }
-
-            @Override
-            public String description() {
-                return "test project rule";
-            }
-
-            @Override
-            public String help() {
-                return "project help";
-            }
-
-            @Override
-            public List<Violation> check(List<ChangeSet> changeSets) {
-                return List.of(new Violation(changeSets.getFirst(), "project statement",
-                        "project message", "project help"));
-            }
+        public String id() {
+            return ID;
         }
+
+        @Override
+        public Severity defaultSeverity() {
+            return Severity.WARNING;
+        }
+
+        @Override
+        public boolean enabledByDefault() {
+            return enabled;
+        }
+
+        @Override
+        public String description() {
+            return "test project rule";
+        }
+
+        @Override
+        public String help() {
+            return "project help";
+        }
+
+        @Override
+        public List<Violation> check(List<ChangeSet> changeSets) {
+            return List.of(new Violation(changeSets.getFirst(), "project statement",
+                    "project message", "project help"));
+        }
+    }
 }

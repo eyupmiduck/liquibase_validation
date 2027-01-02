@@ -119,36 +119,36 @@ class ProjectAnalysisRuleTest {
     private record ProbeAnalysisRule(boolean enabled) implements ProjectAnalysisRule {
 
         @Override
-            public String id() {
-                return ID;
-            }
-
-            @Override
-            public Severity defaultSeverity() {
-                return Severity.WARNING;
-            }
-
-            @Override
-            public boolean enabledByDefault() {
-                return enabled;
-            }
-
-            @Override
-            public String description() {
-                return "test project analysis rule";
-            }
-
-            @Override
-            public String help() {
-                return "analysis help";
-            }
-
-            @Override
-            public List<Violation> check(ProjectContext context) {
-                ChangeSet changeSet = context.changesets().getFirst().changeSet();
-                return List.of(
-                        new Violation(changeSet, Path.of("/db/sql.sql"), 7, 3, "stmt", "statement", "help"),
-                        new Violation(Path.of("/db/routine.sql"), "file message", "file help"));
-            }
+        public String id() {
+            return ID;
         }
+
+        @Override
+        public Severity defaultSeverity() {
+            return Severity.WARNING;
+        }
+
+        @Override
+        public boolean enabledByDefault() {
+            return enabled;
+        }
+
+        @Override
+        public String description() {
+            return "test project analysis rule";
+        }
+
+        @Override
+        public String help() {
+            return "analysis help";
+        }
+
+        @Override
+        public List<Violation> check(ProjectContext context) {
+            ChangeSet changeSet = context.changesets().getFirst().changeSet();
+            return List.of(
+                    new Violation(changeSet, Path.of("/db/sql.sql"), 7, 3, "stmt", "statement", "help"),
+                    new Violation(Path.of("/db/routine.sql"), "file message", "file help"));
+        }
+    }
 }
