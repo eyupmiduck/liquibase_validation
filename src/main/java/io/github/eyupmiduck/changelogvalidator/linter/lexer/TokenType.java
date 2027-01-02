@@ -70,7 +70,8 @@ public enum TokenType {
     OPERATOR,
 
     /**
-     * Structural punctuation: {@code ( ) [ ] , ; .}.
+     * Structural punctuation: {@code ( ) [ ] , ; .} and the PL/pgSQL range
+     * separator {@code ..}.
      */
     PUNCTUATION,
 

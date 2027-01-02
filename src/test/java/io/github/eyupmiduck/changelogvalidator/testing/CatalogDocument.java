@@ -40,8 +40,11 @@ final class CatalogDocument {
      * @return {@code true} when the documents are equivalent
      */
     static boolean equivalent(String key, String expected, String actual) {
-        if (expected.equals(actual)) {
+        if (Objects.equals(expected, actual)) {
             return true;
+        }
+        if (expected == null || actual == null) {
+            return false;
         }
         Value expectedValue;
         Value actualValue;
@@ -85,7 +88,7 @@ final class CatalogDocument {
         Map<String, Value> fields = new LinkedHashMap<>(object.fields());
         switch (kind) {
             case "relation" -> {
-                normalizeField(fields, "view_definition", CatalogDocument::normalizeSql);
+                normalizeField(fields, "view_definition", CatalogDocument::normalizeLinesSql);
                 normalizeField(fields, "partition_key", CatalogDocument::normalizeSql);
                 normalizeField(fields, "partition_bound", CatalogDocument::normalizeSql);
             }
@@ -141,16 +144,24 @@ final class CatalogDocument {
     }
 
     private static Value normalizeSql(Value value) {
-        String sql = sqlText(value);
-        if (sql == null) {
+        if (!(value instanceof StringValue string)) {
             return value;
         }
+        return normalizeSqlText(value, string.value());
+    }
+
+    private static Value normalizeLinesSql(Value value) {
+        String sql = linesText(value);
+        return sql == null ? value : normalizeSqlText(value, sql);
+    }
+
+    private static Value normalizeSqlText(Value value, String sql) {
         List<String> tokens = canonicalTokens(sql);
         return tokens == null ? value : new NormalizedSql(tokens);
     }
 
     private static Value normalizeFunctionDefinition(Value value, boolean sqlBody) {
-        String sql = sqlText(value);
+        String sql = linesText(value);
         if (sql == null) {
             return value;
         }
@@ -191,24 +202,21 @@ final class CatalogDocument {
         return new NormalizedSql(List.copyOf(tokens));
     }
 
-    private static String sqlText(Value value) {
-        if (value instanceof StringValue string) {
-            return string.value();
+    private static String linesText(Value value) {
+        if (!(value instanceof ArrayValue array)) {
+            return null;
         }
-        if (value instanceof ArrayValue array) {
-            StringBuilder text = new StringBuilder();
-            for (int i = 0; i < array.items().size(); i++) {
-                if (!(array.items().get(i) instanceof StringValue line)) {
-                    return null;
-                }
-                if (i > 0) {
-                    text.append('\n');
-                }
-                text.append(line.value());
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < array.items().size(); i++) {
+            if (!(array.items().get(i) instanceof StringValue line)) {
+                return null;
             }
-            return text.toString();
+            if (i > 0) {
+                text.append('\n');
+            }
+            text.append(line.value());
         }
-        return null;
+        return text.toString();
     }
 
     private static List<String> canonicalTokens(String sql) {
@@ -305,9 +313,12 @@ final class CatalogDocument {
 
     private static final class Parser {
 
+        private static final int MAX_NESTING_DEPTH = 64;
+
         private final String json;
         private final int length;
         private int position;
+        private int depth;
 
         private Parser(String json) {
             this.json = json;
@@ -316,6 +327,26 @@ final class CatalogDocument {
 
         private static boolean isDigit(char character) {
             return character >= '0' && character <= '9';
+        }
+
+        private static int hexValue(char character) {
+            if (character >= '0' && character <= '9') {
+                return character - '0';
+            }
+            if (character >= 'a' && character <= 'f') {
+                return character - 'a' + 10;
+            }
+            if (character >= 'A' && character <= 'F') {
+                return character - 'A' + 10;
+            }
+            return -1;
+        }
+
+        private void enterNesting() {
+            if (depth >= MAX_NESTING_DEPTH) {
+                throw error("JSON nesting is too deep");
+            }
+            depth++;
         }
 
         private Value parseDocument() {
@@ -351,55 +382,68 @@ final class CatalogDocument {
 
         private Value parseObject() {
             position++;
-            Map<String, Value> fields = new LinkedHashMap<>();
-            skipWhitespace();
-            if (consume('}')) {
-                return new ObjectValue(fields);
-            }
-            while (true) {
+            enterNesting();
+            try {
+                Map<String, Value> fields = new LinkedHashMap<>();
                 skipWhitespace();
-                if (position >= length || json.charAt(position) != '"') {
-                    throw error("expected an object key");
-                }
-                String key = parseString();
-                skipWhitespace();
-                expect(':');
-                Value value = parseValue();
-                fields.put(key, value);
-                skipWhitespace();
-                if (position >= length) {
-                    throw error("unterminated object");
-                }
-                char separator = json.charAt(position++);
-                if (separator == '}') {
+                if (consume('}')) {
                     return new ObjectValue(fields);
                 }
-                if (separator != ',') {
-                    throw error("expected ',' or '}'");
+                while (true) {
+                    skipWhitespace();
+                    if (position >= length || json.charAt(position) != '"') {
+                        throw error("expected an object key");
+                    }
+                    String key = parseString();
+                    if (fields.containsKey(key)) {
+                        throw error("duplicate object key");
+                    }
+                    skipWhitespace();
+                    expect(':');
+                    Value value = parseValue();
+                    fields.put(key, value);
+                    skipWhitespace();
+                    if (position >= length) {
+                        throw error("unterminated object");
+                    }
+                    char separator = json.charAt(position++);
+                    if (separator == '}') {
+                        return new ObjectValue(fields);
+                    }
+                    if (separator != ',') {
+                        throw error("expected ',' or '}'");
+                    }
                 }
+            } finally {
+                depth--;
             }
         }
 
         private Value parseArray() {
             position++;
-            List<Value> items = new ArrayList<>();
-            skipWhitespace();
-            if (consume(']')) {
-                return new ArrayValue(items);
-            }
-            while (true) {
-                items.add(parseValue());
+            enterNesting();
+            try {
+                List<Value> items = new ArrayList<>();
                 skipWhitespace();
-                if (position >= length) {
-                    throw error("unterminated array");
-                }
-                char separator = json.charAt(position++);
-                if (separator == ']') {
+                if (consume(']')) {
                     return new ArrayValue(items);
                 }
-                if (separator != ',') {
-                    throw error("expected ',' or ']'");
+                while (true) {
+                    items.add(parseValue());
+                    skipWhitespace();
+                    if (position >= length) {
+                        throw error("unterminated array");
+                    }
+                    char separator = json.charAt(position++);
+                    if (separator == ']') {
+                        return new ArrayValue(items);
+                    }
+                    if (separator != ',') {
+                        throw error("expected ',' or ']'");
+                    }
                 }
+            } finally {
+                depth--;
             }
         }
 
@@ -437,7 +481,7 @@ final class CatalogDocument {
                         }
                         int code = 0;
                         for (int i = 0; i < 4; i++) {
-                            int digit = Character.digit(json.charAt(position + i), 16);
+                            int digit = hexValue(json.charAt(position + i));
                             if (digit < 0) {
                                 throw error("invalid unicode escape");
                             }

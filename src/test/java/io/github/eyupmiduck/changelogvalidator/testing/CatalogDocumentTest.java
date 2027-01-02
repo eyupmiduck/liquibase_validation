@@ -27,8 +27,9 @@ class CatalogDocumentTest {
                 CatalogDocument.parse("{\"null\":null,\"empty\":[]}"));
         assertEquals(CatalogDocument.parse("true"), CatalogDocument.parse(" true "));
         assertEquals(CatalogDocument.parse("null"), CatalogDocument.parse(" null "));
-        assertEquals(CatalogDocument.parse("1.25e-3"), CatalogDocument.parse("1.25e-3"));
-        assertEquals(CatalogDocument.parse("1E+3"), CatalogDocument.parse("1E+3"));
+        assertEquals(CatalogDocument.parse("1.25e-3"), CatalogDocument.parse(" 1.25e-3 "));
+        assertEquals(CatalogDocument.parse("1E+3"), CatalogDocument.parse(" 1E+3 "));
+        assertNotEquals(CatalogDocument.parse("1.0"), CatalogDocument.parse("1.00"));
     }
 
     /**
@@ -58,6 +59,7 @@ class CatalogDocumentTest {
             "{\"a\"}",
             "{\"a\":}",
             "{\"a\":1,}",
+            "{\"a\":1,\"a\":2}",
             "{\"a\":1 \"b\":2}",
             "{\"a\":01}",
             "{\"a\":[}",
@@ -95,5 +97,27 @@ class CatalogDocumentTest {
     @Test
     void rejectsNullInput() {
         assertThrows(NullPointerException.class, () -> CatalogDocument.parse(null));
+    }
+
+    /**
+     * Rejects a unicode escape whose four hex digits include non-ASCII
+     * characters, even though {@link Character#digit} would accept them.
+     */
+    @Test
+    void rejectsNonAsciiHexDigitsInUnicodeEscape() {
+        String json = "\"\\u" + '\uFF10' + '\uFF10' + '\uFF14' + '\uFF11' + "\"";
+
+        assertThrows(IllegalArgumentException.class, () -> CatalogDocument.parse(json));
+    }
+
+    /**
+     * Rejects nesting beyond the parser's bounded depth instead of recursing
+     * without limit.
+     */
+    @Test
+    void rejectsExcessivelyDeepNesting() {
+        assertDoesNotThrow(() -> CatalogDocument.parse("[".repeat(64) + "]".repeat(64)));
+        assertThrows(IllegalArgumentException.class,
+                () -> CatalogDocument.parse("[".repeat(65) + "]".repeat(65)));
     }
 }

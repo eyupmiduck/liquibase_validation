@@ -234,9 +234,11 @@ public final class CatalogSnapshot {
         unexpected.removeAll(fresh.keySet());
         SortedMap<String, Change> changed = new TreeMap<>();
         for (Map.Entry<String, String> entry : fresh.entrySet()) {
+            if (!upgrade.containsKey(entry.getKey())) {
+                continue;
+            }
             String actual = upgrade.get(entry.getKey());
-            if (actual != null
-                    && !CatalogDocument.equivalent(entry.getKey(), entry.getValue(), actual)) {
+            if (!CatalogDocument.equivalent(entry.getKey(), entry.getValue(), actual)) {
                 changed.put(entry.getKey(), new Change(entry.getValue(), actual));
             }
         }
@@ -582,6 +584,9 @@ public final class CatalogSnapshot {
         }
 
         private static String abbreviate(String document) {
+            if (document == null) {
+                return "null";
+            }
             if (document.length() <= MAX_DESCRIBED_DOCUMENT_LENGTH) {
                 return document;
             }

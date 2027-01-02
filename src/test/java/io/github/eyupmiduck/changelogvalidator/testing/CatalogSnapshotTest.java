@@ -366,6 +366,51 @@ class CatalogSnapshotTest extends PostgresTestBase {
     }
 
     /**
+     * Reformatting whitespace around a PL/pgSQL range separator compares
+     * equivalent, while the captured raw definitions still differ.
+     */
+    @Test
+    void formattingOnlyLoopRangeDifferencesCompareEquivalent() throws SQLException {
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("""
+                    CREATE FUNCTION fixture.range_loop(i integer) RETURNS integer
+                    LANGUAGE plpgsql AS $function$
+                    DECLARE
+                        l_total integer := 0;
+                    BEGIN
+                        FOR l_index IN 1..3 LOOP
+                            l_total := l_total + l_index;
+                        END LOOP;
+                        RETURN l_total + i;
+                    END
+                    $function$
+                    """);
+        }
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("""
+                    CREATE OR REPLACE FUNCTION fixture.range_loop(i integer) RETURNS integer
+                    LANGUAGE plpgsql AS $function$
+                    DECLARE
+                        l_total integer := 0;
+                    BEGIN
+                        FOR l_index IN 1 .. 3 LOOP
+                            l_total := l_total + l_index;
+                        END LOOP;
+                        RETURN l_total + i;
+                    END
+                    $function$
+                    """);
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        String key = "function/fixture.range_loop(integer)";
+        assertNotEquals(before.get(key), after.get(key));
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertTrue(report.equivalent(), () -> report.describe(20));
+    }
+
+    /**
      * Two databases whose routine bodies differ only in formatting compare
      * equivalent, mirroring a fresh build against an upgraded database whose
      * whitespace-only edit was skipped by Liquibase.

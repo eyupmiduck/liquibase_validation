@@ -81,6 +81,9 @@ as a sequence of tokens:
   whitespace *inside* a comment token is ignored. Reflowing `-- a b` to `--ab`
   or `/* a\n b */` to `/*ab*/` is formatting; changing `-- a` to `-- b` or
   converting a line comment to a block comment is still a difference.
+- The PL/pgSQL range separator `..` is one punctuation token, so spacing around
+  it (`1..10` vs `1 .. 10`) does not change adjacent numeric tokens. The
+  PostgreSQL backtick operator character is part of an operator token.
 
 ### Routine languages and bodies
 
@@ -106,9 +109,11 @@ SQL-family languages `sql` and `plpgsql`:
 
 ### Malformed input and fail-closed behavior
 
-- A malformed JSON document cannot be normalised: two differing malformed
-  documents are reported as changed. Two byte-identical documents still compare
-  equal through the raw fast path.
+- A malformed JSON document (including duplicate object keys, non-ASCII
+  hexadecimal digits in unicode escapes, or nesting beyond the parser's depth
+  bound) cannot be normalised: two differing malformed documents are reported as
+  changed. Two byte-identical documents still compare equal through the raw fast
+  path.
 - An `SqlLexer` `ERROR` token anywhere in the outer SQL or re-lexed body, a
   malformed body string literal, or an unexpected JSON shape for a normalised
   field leaves that field raw. Differing raw text is therefore still reported
@@ -130,8 +135,8 @@ from-scratch and upgraded documents.
 
 | Level                      | Test                                                                                       | Positive / negative cases                                                                                                                                                                                                                                                                                                                                          |
 |----------------------------|--------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| JSON reader unit           | `CatalogDocumentTest`                                                                      | parses objects, arrays, all value kinds and string escapes; keeps value kinds distinct; rejects malformed JSON and null input                                                                                                                                                                                                                                      |
-| Comparison unit            | `CatalogSnapshotNormalizationTest`                                                         | ignores PL/pgSQL, SQL dollar/single-quoted, `BEGIN ATOMIC` and `RETURN` formatting; ignores comment whitespace; normalises all table fields; normalises non-SQL outer statement while preserving its body literal                                                                                                                                                  |
+| JSON reader unit           | `CatalogDocumentTest`                                                                      | parses objects, arrays, all value kinds and string escapes; keeps value kinds distinct; rejects malformed JSON, duplicate keys, excessive nesting, non-ASCII unicode-escape digits and null input                                                                                                                                                                    |
+| Comparison unit            | `CatalogSnapshotNormalizationTest`                                                         | ignores PL/pgSQL (including `..` range spacing), SQL dollar/single-quoted, `BEGIN ATOMIC` and `RETURN` formatting, backtick operators and comment whitespace; normalises all table fields; normalises non-SQL outer statement while preserving its body literal                                                                                                        |
 | Comparison unit (negative) | `CatalogSnapshotNormalizationTest`                                                         | reports semantic token changes, string/quoted-identifier/nested-dollar-literal whitespace changes, `- -` vs `--`, `/ *` vs `/*`, adjacent word/number boundary changes, comment content/kind changes, non-SQL body formatting changes, non-SQL field changes, lexer errors, malformed JSON and unexpected field shapes; preserves raw documents in `Report.Change` |
 | Live PostgreSQL            | `CatalogSnapshotTest`                                                                      | PL/pgSQL function and procedure reformat compare equivalent while raw `$function$`/`$procedure$` definitions differ; two databases with formatting-only routine drift compare equivalent; semantic routine, literal whitespace and view-definition changes are reported                                                                                            |
 | Upgrade fixture            | `UpgradeTestBaseTest.FormattingOnlyUpgrade`                                                | previous-release jar and current classpath changelog differ only by routine formatting; Liquibase skips the whitespace-only `runOnChange` edit and the catalog comparison passes                                                                                                                                                                                   |

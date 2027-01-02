@@ -149,6 +149,56 @@ class CatalogSnapshotNormalizationTest {
     }
 
     /**
+     * Ignores whitespace around a PL/pgSQL range separator, whose dots must not
+     * be fused with adjacent numeric literals during lexing.
+     */
+    @Test
+    void ignoresPlpgsqlRangeOperatorWhitespace() {
+        String key = "function/fixture.loop()";
+        String expected = functionDocument("plpgsql", """
+                CREATE OR REPLACE FUNCTION fixture.loop() RETURNS void
+                LANGUAGE plpgsql
+                AS $function$
+                BEGIN
+                    FOR i IN 1..10 LOOP
+                        NULL;
+                    END LOOP;
+                END
+                $function$
+                """);
+        String actual = functionDocument("plpgsql", """
+                CREATE OR REPLACE FUNCTION fixture.loop() RETURNS void
+                LANGUAGE plpgsql
+                AS $function$
+                BEGIN
+                    FOR i IN 1 .. 10 LOOP
+                        NULL;
+                    END LOOP;
+                END
+                $function$
+                """);
+
+        assertEquivalent(key, expected, actual);
+    }
+
+    /**
+     * Ignores whitespace around a valid PostgreSQL backtick operator while
+     * keeping the operator text significant.
+     */
+    @Test
+    void ignoresWhitespaceAroundBacktickOperator() {
+        String key = "function/fixture.backtick()";
+        String expected = functionDocument("sql",
+                "CREATE FUNCTION fixture.backtick() RETURNS integer LANGUAGE sql "
+                        + "AS $function$SELECT 1`2$function$");
+        String actual = functionDocument("sql",
+                "CREATE FUNCTION fixture.backtick() RETURNS integer LANGUAGE sql "
+                        + "AS $function$SELECT  1 ` 2$function$");
+
+        assertEquivalent(key, expected, actual);
+    }
+
+    /**
      * Ignores whitespace changes inside comments while keeping comment kind and
      * non-whitespace content significant.
      */
@@ -393,5 +443,27 @@ class CatalogSnapshotNormalizationTest {
         assertChanged(key,
                 "{\"language\":\"sql\",\"definition\":[\"SELECT 1\", 2]}",
                 "{\"language\":\"sql\",\"definition\":[\"SELECT 1\"]}");
+    }
+
+    /**
+     * Fails closed when a line-array definition field is supplied as a string or
+     * a string definition field as a line array.
+     */
+    @Test
+    void failsClosedOnSwappedDefinitionShapes() {
+        String functionKey = "function/fixture.f(integer)";
+        assertChanged(functionKey,
+                "{\"language\":\"sql\",\"definition\":[\"SELECT 1\"]}",
+                "{\"language\":\"sql\",\"definition\":\"SELECT 1\"}");
+
+        String relationKey = "relation/fixture.v";
+        assertChanged(relationKey,
+                linesFieldDocument("view_definition", " SELECT 1\n"),
+                fieldDocument("view_definition", " SELECT 1\n"));
+
+        String columnKey = "column/fixture.t.c";
+        assertChanged(columnKey,
+                fieldDocument("default", "1 + 2"),
+                linesFieldDocument("default", "1 + 2"));
     }
 }

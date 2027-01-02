@@ -44,7 +44,7 @@ public final class SqlLexer {
     /**
      * Characters PostgreSQL allows in an operator.
      */
-    private static final String OPERATOR_CHARACTERS = "+-*/<>=~!@#%^&|?:";
+    private static final String OPERATOR_CHARACTERS = "+-*/<>=~!@#%^&|?:`";
 
     /**
      * Characters treated as structural punctuation rather than operators.
@@ -213,6 +213,9 @@ public final class SqlLexer {
                 end = dollarEnd;
                 type = dollarType(position, end);
             }
+        } else if (current == '.' && peek(1) == '.') {
+            end = position + 2;
+            type = TokenType.PUNCTUATION;
         } else if (isDigit(current) || (current == '.' && isDigit(peek(1)))) {
             end = endOfNumber(position);
             type = TokenType.NUMBER;
@@ -419,7 +422,8 @@ public final class SqlLexer {
             }
         }
         end = endOfDigits(end, 'd');
-        if (end < length && sql.charAt(end) == '.') {
+        if (end < length && sql.charAt(end) == '.'
+                && !(end + 1 < length && sql.charAt(end + 1) == '.')) {
             end = endOfDigits(end + 1, 'd');
         }
         if (end < length && (sql.charAt(end) == 'e' || sql.charAt(end) == 'E')) {
