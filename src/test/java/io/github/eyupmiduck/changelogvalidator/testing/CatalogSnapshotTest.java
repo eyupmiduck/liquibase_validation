@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -301,6 +302,195 @@ class CatalogSnapshotTest extends PostgresTestBase {
         assertTrue(Files.isRegularFile(relation), relation.toString());
         assertEquals(snapshot.get("relation/fixture.widget"), Files.readString(relation).strip());
         assertTrue(Files.isRegularFile(root.resolve("function/fixture.bump/(integer).json")));
+    }
+
+    /**
+     * Reformatting a PL/pgSQL function or procedure body without changing its
+     * logic compares equivalent while the captured raw definitions differ.
+     */
+    @Test
+    void formattingOnlyRoutineDifferencesCompareEquivalent() throws SQLException {
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("""
+                    CREATE FUNCTION fixture.reformatted(i integer) RETURNS integer
+                    LANGUAGE plpgsql AS $function$
+                    DECLARE
+                        l_value integer := i;
+                    BEGIN
+                        RETURN l_value + 1;
+                    END
+                    $function$
+                    """);
+            statement.execute("""
+                    CREATE PROCEDURE fixture.reformatted_proc(i integer)
+                    LANGUAGE plpgsql AS $procedure$
+                    BEGIN
+                        PERFORM i + 1;
+                    END
+                    $procedure$
+                    """);
+        }
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("""
+                    CREATE OR REPLACE FUNCTION fixture.reformatted(i integer) RETURNS integer
+                    LANGUAGE plpgsql AS $function$
+                    DECLARE
+                    \tl_value integer := i;
+                    BEGIN
+                    RETURN l_value
+                         + 1;
+                    END
+                    $function$
+                    """);
+            statement.execute("""
+                    CREATE OR REPLACE PROCEDURE fixture.reformatted_proc(i integer)
+                    LANGUAGE plpgsql AS $procedure$
+                    BEGIN
+                    PERFORM i
+                         + 1;
+                    END
+                    $procedure$
+                    """);
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        String functionKey = "function/fixture.reformatted(integer)";
+        String procedureKey = "function/fixture.reformatted_proc(integer)";
+        assertNotEquals(before.get(functionKey), after.get(functionKey));
+        assertNotEquals(before.get(procedureKey), after.get(procedureKey));
+        assertTrue(before.get(functionKey).contains("$function$"), before.get(functionKey));
+        assertTrue(before.get(procedureKey).contains("$procedure$"), before.get(procedureKey));
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertTrue(report.equivalent(), () -> report.describe(20));
+    }
+
+    /**
+     * Two databases whose routine bodies differ only in formatting compare
+     * equivalent, mirroring a fresh build against an upgraded database whose
+     * whitespace-only edit was skipped by Liquibase.
+     */
+    @Test
+    void formattingOnlyRoutineDriftBetweenDatabasesComparesEquivalent() throws SQLException {
+        String freshDatabase = "catalog_formatting_fresh_"
+                + Integer.toUnsignedString(UUID.randomUUID().hashCode(), 16);
+        String schema = "formatting_fixture";
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("CREATE SCHEMA " + schema);
+            statement.execute("""
+                    CREATE FUNCTION formatting_fixture.f(i integer) RETURNS integer
+                    LANGUAGE plpgsql AS $function$
+                    BEGIN
+                        RETURN i + 1;
+                    END
+                    $function$
+                    """);
+        }
+        createDatabase(freshDatabase);
+        try {
+            try (Connection fresh = openAdminConnection(freshDatabase);
+                 Statement statement = fresh.createStatement()) {
+                statement.execute("CREATE SCHEMA " + schema);
+                statement.execute("""
+                        CREATE FUNCTION formatting_fixture.f(i integer) RETURNS integer
+                        LANGUAGE plpgsql AS $function$
+                        BEGIN
+                        RETURN i
+                            + 1;
+                        END
+                        $function$
+                        """);
+            }
+            Map<String, String> upgraded = CatalogSnapshot.capture(scratch, List.of(schema));
+            try (Connection fresh = openAdminConnection(freshDatabase)) {
+                Map<String, String> built = CatalogSnapshot.capture(fresh, List.of(schema));
+                String key = "function/formatting_fixture.f(integer)";
+                assertNotEquals(upgraded.get(key), built.get(key));
+                CatalogSnapshot.Report report = CatalogSnapshot.compare(built, upgraded);
+                assertTrue(report.equivalent(), () -> report.describe(20));
+            }
+        } finally {
+            dropDatabase(freshDatabase);
+        }
+    }
+
+    /**
+     * A semantic routine change is still reported as a changed function.
+     */
+    @Test
+    void semanticRoutineChangeIsReported() throws SQLException {
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("""
+                    CREATE FUNCTION fixture.semantic(i integer) RETURNS integer
+                    LANGUAGE sql AS $function$SELECT i + 1$function$
+                    """);
+        }
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("""
+                    CREATE OR REPLACE FUNCTION fixture.semantic(i integer) RETURNS integer
+                    LANGUAGE sql AS $function$SELECT i + 2$function$
+                    """);
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        String key = "function/fixture.semantic(integer)";
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertEquals(Set.of(key), report.changed().keySet(), () -> report.describe(20));
+        assertEquals(before.get(key), report.changed().get(key).expected());
+        assertEquals(after.get(key), report.changed().get(key).actual());
+    }
+
+    /**
+     * A whitespace change inside a routine's string literal is still reported.
+     */
+    @Test
+    void literalWhitespaceChangeInRoutineIsReported() throws SQLException {
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("""
+                    CREATE FUNCTION fixture.literal() RETURNS text
+                    LANGUAGE plpgsql AS $function$
+                    BEGIN
+                        RETURN 'a b';
+                    END
+                    $function$
+                    """);
+        }
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("""
+                    CREATE OR REPLACE FUNCTION fixture.literal() RETURNS text
+                    LANGUAGE plpgsql AS $function$
+                    BEGIN
+                        RETURN 'ab';
+                    END
+                    $function$
+                    """);
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertEquals(Set.of("function/fixture.literal()"), report.changed().keySet(),
+                () -> report.describe(20));
+    }
+
+    /**
+     * A semantic view-definition change is still reported.
+     */
+    @Test
+    void semanticViewDefinitionChangeIsReported() throws SQLException {
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("CREATE VIEW fixture.numbers AS SELECT id, id + 1 AS next FROM fixture.widget");
+        }
+        Map<String, String> before = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+        try (Statement statement = scratch.createStatement()) {
+            statement.execute("CREATE OR REPLACE VIEW fixture.numbers AS SELECT id, id + 2 AS next FROM fixture.widget");
+        }
+        Map<String, String> after = CatalogSnapshot.capture(scratch, List.of(FIXTURE));
+
+        CatalogSnapshot.Report report = CatalogSnapshot.compare(before, after);
+        assertEquals(Set.of("relation/fixture.numbers"), report.changed().keySet(),
+                () -> report.describe(20));
     }
 
     /**

@@ -18,10 +18,22 @@ import java.util.stream.Stream;
  * <p>Every object is read from the PostgreSQL dictionary ({@code pg_catalog})
  * with a direct query; the document is built server-side with
  * {@code jsonb_build_object}/{@code jsonb_agg} and rendered with
- * {@code jsonb_pretty}, so it is canonical (object keys sorted, one field per
- * line) and needs no JSON library and no client-side normalisation. Long text
- * that spans lines (a routine body, a view) is captured as an array of its
- * lines, so it reads as text in the document rather than one escaped string.
+ * {@code jsonb_pretty}, so object keys are sorted and each field is on its own
+ * line. Long text that spans lines (a routine body, a view) is captured as an
+ * array of its lines, so it reads as text in the document rather than one
+ * escaped string. Captures and dumps stay raw: they are the exact text returned
+ * by PostgreSQL.
+ *
+ * <p>{@link #compare} ignores formatting-only whitespace differences in the
+ * explicit SQL-definition fields (routine definitions, view definitions,
+ * partition clauses, defaults, constraints, indexes, triggers, domain
+ * constraints and policy expressions) by comparing them as
+ * {@code SqlLexer} token sequences; literals, quoted identifiers, token
+ * boundaries, non-whitespace comment content and non-SQL routine body literals
+ * stay significant. Routine bodies are re-lexed for the {@code sql} and
+ * {@code plpgsql} languages. Malformed JSON or SQL fails closed. The rules are
+ * recorded in
+ * {@code docs/adr/0009-whitespace-insensitive-catalog-comparison.md}.
  *
  * <p>Extension-owned objects, the {@code liquibase} tracking schema and the
  * system schemas are excluded, as are row data, OIDs, sequence
@@ -117,7 +129,9 @@ public final class CatalogSnapshot {
      * two captures can be compared with a directory diff and uploaded as a build
      * artifact.
      *
-     * <p>The directory is replaced, so a stale dump from an earlier run cannot
+     * <p>The documents are written raw, not normalised: a formatting-only SQL
+     * difference that {@link #compare} accepts can still appear in a directory
+     * diff. The directory is replaced, so a stale dump from an earlier run cannot
      * remain.
      *
      * @param snapshot the capture to write
@@ -201,6 +215,12 @@ public final class CatalogSnapshot {
     /**
      * Compares a from-scratch capture with an upgraded one.
      *
+     * <p>Documents are compared raw first. Differing SQL-definition documents
+     * are parsed and compared by token sequence so formatting-only whitespace
+     * differences in the supported fields are equivalent unless they change a
+     * token, literal, quoted identifier, comment content or non-SQL body
+     * literal; see {@link CatalogDocument}.
+     *
      * @param fresh   the from-scratch capture (the reference)
      * @param upgrade the upgraded capture
      * @return the difference
@@ -215,7 +235,8 @@ public final class CatalogSnapshot {
         SortedMap<String, Change> changed = new TreeMap<>();
         for (Map.Entry<String, String> entry : fresh.entrySet()) {
             String actual = upgrade.get(entry.getKey());
-            if (actual != null && !actual.equals(entry.getValue())) {
+            if (actual != null
+                    && !CatalogDocument.equivalent(entry.getKey(), entry.getValue(), actual)) {
                 changed.put(entry.getKey(), new Change(entry.getValue(), actual));
             }
         }
@@ -517,10 +538,12 @@ public final class CatalogSnapshot {
     }
 
     /**
-     * A document that differs between the two captures.
+     * A document that differs between the two captures. Both documents are the
+     * raw captured JSON, even when the difference was found after normalising
+     * formatting whitespace.
      *
-     * @param expected the from-scratch document
-     * @param actual   the upgraded document
+     * @param expected the raw from-scratch document
+     * @param actual   the raw upgraded document
      */
     public record Change(String expected, String actual) {
     }
@@ -532,7 +555,8 @@ public final class CatalogSnapshot {
      *                   not (the dangerous case: the upgrade path is incomplete)
      * @param unexpected objects the upgrade has but a from-scratch build does
      *                   not
-     * @param changed    objects present in both with a different document
+     * @param changed    objects present in both whose documents differ after
+     *                   ignoring formatting-only SQL whitespace
      */
     public record Report(SortedSet<String> missing, SortedSet<String> unexpected,
                          SortedMap<String, Change> changed) {

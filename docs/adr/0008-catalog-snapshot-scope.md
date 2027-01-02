@@ -46,6 +46,15 @@ database, schema and global default privileges; ACLs and comments.
 Extension-owned objects, the `liquibase` tracking schema and the system schemas
 are excluded, as are row data, OIDs, sequence `last_value` and statistics.
 
+## Update: formatting-only SQL comparison
+
+`CatalogSnapshot.compare` now ignores formatting-only whitespace differences in
+the explicit SQL-definition fields while keeping the capture and dump documents
+raw; token boundaries, literals, quoted identifiers, comment content and
+non-SQL routine body literals remain significant, and malformed input fails
+closed. The comparison rules, field list and test matrix are recorded in
+[ADR 0009](0009-whitespace-insensitive-catalog-comparison.md).
+
 ## Known gaps
 
 A difference in any of these is **not** detected by the catalog comparison:

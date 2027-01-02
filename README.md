@@ -1138,7 +1138,10 @@ catalog after every rollback with the catalog captured before that changeset
 was applied, so a later `DROP SCHEMA ... CASCADE` cannot hide a broken earlier
 rollback. Override `stepWiseRollback()` to `false` only when the changelog
 contains a `runAlways` changeset. The default rollback assertion also checks
-each managed schema is present exactly when it was in the baseline.
+each managed schema is present exactly when it was in the baseline. Both
+contracts compare through `CatalogSnapshot`, so formatting-only SQL whitespace
+differences in stored definitions are ignored by the same rules as the upgrade
+comparison described below.
 
 `ChangelogReapplyContract` applies the changelog and its fixtures twice. Before
 the second run it marks every applied `runOnChange` changeset as changed, so
@@ -1283,6 +1286,27 @@ not detected by the catalog comparison.
 and round-trip contracts, not a general schema-fingerprint utility. The decision
 and the full gap list are recorded in
 [docs/adr/0008-catalog-snapshot-scope.md](docs/adr/0008-catalog-snapshot-scope.md).
+
+Formatting-only SQL differences do not fail the catalog comparison. Liquibase
+normalises whitespace when it computes SQL checksums, so a whitespace-only edit
+to a released `runOnChange` routine keeps the checksum and the upgraded
+database keeps the released body while a fresh build installs the new
+formatting. `CatalogSnapshot.compare` ignores that drift for the explicit SQL
+definition fields: relation `view_definition`/`partition_key`/`partition_bound`,
+column `default`, constraint `definition`, index `definition`, domain `default`
+and constraint definitions, function/procedure `definition`, trigger
+`definition`, and policy `using`/`check`. It compares them as `SqlLexer` token
+sequences with whitespace removed; token boundaries, string literals, quoted
+identifiers, non-whitespace comment text and non-SQL body literals stay
+significant, and comments ignore only whitespace inside the comment. For
+`sql` and `plpgsql` routines the `AS` body literal (dollar-quoted or quoted) is
+re-lexed; SQL-standard `BEGIN ATOMIC` and `RETURN` bodies are ordinary SQL
+tokens, while other languages keep their body literal verbatim. Malformed JSON
+or SQL fails closed and reports the raw difference. Captures, the dump trees
+under `target/catalog-snapshot` and `Report.Change` stay raw rather than
+normalised, so a dump diff can still show accepted formatting drift; the full
+rules and test matrix are in
+[docs/adr/0009-whitespace-insensitive-catalog-comparison.md](docs/adr/0009-whitespace-insensitive-catalog-comparison.md).
 
 The test is enabled in `verify`. When a schema is edited in place, disable it,
 cut a normal release as the new baseline, then re-enable it against that release;
